@@ -13,7 +13,7 @@ with sync_playwright() as p:
     # The actual DOM, CSS, event handlers and application script run in Chromium.
     import re
     html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
-    html=html.replace('<link rel="stylesheet" href="style.css">','').replace('<script src="app.js" defer></script>','')
+    html=html.replace('<link rel="stylesheet" href="style.css?v=1.1.1">','').replace('<script src="app.js?v=1.1.1" defer></script>','')
     def boot(storage=None):
         page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
         page.evaluate("""({storage,list})=>{
@@ -49,7 +49,7 @@ with sync_playwright() as p:
     assert 'Different country' in page.locator('#geoRows tr').filter(has_text='Country.is').inner_text()
     assert 'Rate limited' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
     assert '403' in page.locator('#siteRows tr').filter(has_text='Video').inner_text()
-    assert 'CORS / network error' in page.locator('#siteRows tr').filter(has_text='Documentation').inner_text()
+    assert 'Unreadable · CORS or network' in page.locator('#siteRows tr').filter(has_text='Documentation').inner_text()
     page.get_by_text('IP database lookups & service-specific results').click()
     page.click('#lookup');page.wait_for_function('!document.querySelector("#lookup").disabled')
     assert 'JP' in page.locator('#extraRows tr').filter(has_text='FreeIPAPI').inner_text()
@@ -63,7 +63,7 @@ with sync_playwright() as p:
     boot(page.evaluate("window.store"))
     assert page.locator('#default').input_value()=='country_is'
     assert page.locator('#siteRows tr').count()==1
-    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');assert page.locator('#siteRows tr').count()==3
+    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');assert page.locator('#siteRows tr').count()==7
     page.click('#all');page.wait_for_function('!document.querySelector("#all").disabled')
     assert 'cooldown' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
     page.fill('#domain','www.youtube.com');page.click('#custom');page.wait_for_function('!document.querySelector("#custom").disabled')
