@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Site Status</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script>
+</head><body>
+<header><div class="wrap brand"><span class="logo" aria-hidden="true">◉</span> Site Status <span class="version">v1.0.0 · Browser diagnostics</span></div></header>
+<main class="wrap">
+<div class="intro"><div><p class="eyebrow">NETWORK / DIAGNOSTICS</p><h1>Website Status</h1><p>Inspect your current public IP and compare website responses from this browser.</p></div><button id="all" class="primary" disabled>Check all</button></div>
+<div class="notice">Checks send requests directly to selected third parties using your current connection. No proxy, account or server-side storage. Results are not a playback or login test.</div>
+<section><div class="heading"><div><h2>Public IP / GeoIP</h2><p>Observed addresses and country reports, grouped by exact IP.</p></div><button id="geo" disabled>Refresh GeoIP</button></div>
+<div class="metrics"><div><small>Observed IPv4</small><strong id="v4">—</strong></div><div><small>Observed IPv6</small><strong id="v6">—</strong></div><div><small>Default provider country</small><strong id="country">—</strong><small id="defaultName">—</small></div></div>
+<p id="groups" class="sub">No results yet.</p><p id="geoMsg" role="status" class="sub"></p>
+<div class="tablewrap"><table><thead><tr><th>Provider</th><th>Observed IP</th><th>Country</th><th>HTTP</th><th>Result</th><th>Time</th></tr></thead><tbody id="geoRows"></tbody></table></div>
+<details id="settings"><summary>GeoIP provider settings</summary><div class="settingbody"><label>Default provider <select id="default"></select></label><div id="providerOptions" class="options"></div><label class="check"><input type="checkbox" id="auto"> Check all on future page loads</label><p class="sub">Settings are saved in this browser. No automatic retry or polling. A provider may refuse browser requests or require an API key.</p></div></details>
+<details><summary>IP database lookups &amp; service-specific results</summary><div class="settingbody"><p>Database lookups send the agreed IPv4 to two additional providers. ABEMA is a separate observation, not a country vote.</p><div class="actions"><button id="lookup" disabled>Look up agreed IPv4</button><button id="service" disabled>Check ABEMA</button></div><div class="tablewrap"><table><thead><tr><th>Provider</th><th>IP</th><th>Country</th><th>HTTP</th><th>Result</th><th>Time</th></tr></thead><tbody id="extraRows"></tbody></table></div></div></details>
+</section>
+<section><div class="heading"><div><h2>Site Checker</h2><p>Direct HTTPS GET · no cookies · redirects not followed</p></div><button id="sites" disabled>Check sites</button></div><p class="sub">A CORS/network error is not an HTTP status. Some sites do not expose their response to browsers.</p><p id="siteMsg" role="status" class="sub"></p><div class="tablewrap"><table><thead><tr><th>Site</th><th>Domain</th><th>HTTP</th><th>Result</th><th>Elapsed</th><th>Checked</th></tr></thead><tbody id="siteRows"></tbody></table></div>
+<details><summary>Saved site list</summary><div class="settingbody"><label for="list">One name and HTTPS domain per line, separated by a tab (maximum 20).</label><textarea id="list" rows="6" spellcheck="false"></textarea><div class="actions"><button id="save" disabled>Save list</button><button id="reset" disabled>Restore repository list</button></div><p id="listMsg" role="status" class="sub"></p></div></details>
+<div class="custom"><h3>Check a public domain</h3><form id="customForm"><label class="sr" for="domain">Public domain</label><input id="domain" placeholder="example.com" required maxlength="253" autocomplete="off" spellcheck="false"><button id="custom" disabled>Check</button></form><p id="customResult" role="status" class="sub"></p></div>
+</section>
+<footer>Site Status · Independent of OCI-WG-Portal · All times use your browser's local timezone.</footer>
+</main></body></html>

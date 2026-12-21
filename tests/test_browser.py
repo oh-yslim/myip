@@ -1,0 +1,77 @@
+"""Offline browser regression tests. Requires Chromium and Python Playwright (test only)."""
+from pathlib import Path
+import json
+from playwright.sync_api import sync_playwright
+
+root=Path(__file__).resolve().parents[1]
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':1280,'height':900})
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    # Browser network is deliberately replaced with deterministic responses.
+    # The actual DOM, CSS, event handlers and application script run in Chromium.
+    import re
+    html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
+    html=html.replace('<link rel="stylesheet" href="style.css">','').replace('<script src="app.js" defer></script>','')
+    def boot(storage=None):
+        page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
+        page.evaluate("""({storage,list})=>{
+          window.calls=[];window.store=storage||{};
+          Object.defineProperty(window,'localStorage',{value:{getItem:k=>window.store[k]??null,setItem:(k,v)=>window.store[k]=v}});
+          window.fetch=async (url,opts)=>{
+            if(url==='site-list.tsv')return new Response(list);
+            window.calls.push(url);
+            const r=(x,status=200)=>new Response(JSON.stringify(x),{status});
+            if(url.includes('api6.ipify.org'))return r({ip:'2001:4860:4860::8888'});
+            if(url.includes('api.ipify.org'))return r({ip:'8.8.8.8'});
+            if(url.includes('ipwho.is'))return r({success:true,ip:'8.8.8.8',country_code:'JP'});
+            if(url.includes('country.is'))return r({ip:'8.8.8.8',country:'US'});
+            if(url.includes('geojs.io'))return r({ip:'8.8.8.8',country_code:'JP'});
+            if(url.includes('api.ip.sb'))return r({},429);
+            if(url.includes('www.google.com'))return r({});
+            if(url.includes('redirect.example.com'))return {type:'opaqueredirect',status:0,body:null};
+            if(url.includes('www.youtube.com'))return r({},403);
+            if(url.includes('free.freeipapi.com'))return r({ipAddress:'8.8.8.8',countryCode:'JP'});
+            if(url.includes('api.iplocation.net'))return r({ip:'8.8.8.8',country_code2:'US'});
+            if(url.includes('api.abema.io'))return r({},403);
+            throw new TypeError('Simulated network error');
+          };
+        }""",{'storage':storage,'list':(root/'site-list.tsv').read_text()})
+        page.add_script_tag(content=(root/'app.js').read_text())
+        page.wait_for_function('!document.querySelector("#all").disabled')
+    boot()
+    assert not page.evaluate("window.calls.length"), 'No third-party calls before first click'
+    page.click('#all');page.wait_for_function('!document.querySelector("#all").disabled')
+    assert page.locator('#v4').inner_text()=='8.8.8.8'
+    assert page.locator('#v6').inner_text()=='2001:4860:4860::8888'
+    assert 'JP' in page.locator('#country').inner_text()
+    assert 'Different country' in page.locator('#geoRows tr').filter(has_text='Country.is').inner_text()
+    assert 'Rate limited' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
+    assert '403' in page.locator('#siteRows tr').filter(has_text='Video').inner_text()
+    assert 'CORS / network error' in page.locator('#siteRows tr').filter(has_text='Documentation').inner_text()
+    page.get_by_text('IP database lookups & service-specific results').click()
+    page.click('#lookup');page.wait_for_function('!document.querySelector("#lookup").disabled')
+    assert 'JP' in page.locator('#extraRows tr').filter(has_text='FreeIPAPI').inner_text()
+    page.click('#service');page.wait_for_function('!document.querySelector("#service").disabled')
+    assert 'Access denied' in page.locator('#extraRows tr').filter(has_text='ABEMA').inner_text()
+    page.locator('#settings summary').click();page.select_option('#default','country_is')
+    assert 'US' in page.locator('#country').inner_text()
+    page.get_by_text('Saved site list',exact=True).click();page.fill('#list','Test\twww.google.com\n');page.click('#save')
+    assert page.locator('#siteRows tr').count()==1
+    page.fill('#list','Bad\t127.0.0.1\n');page.click('#save');assert 'public DNS' in page.locator('#listMsg').inner_text()
+    boot(page.evaluate("window.store"))
+    assert page.locator('#default').input_value()=='country_is'
+    assert page.locator('#siteRows tr').count()==1
+    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');assert page.locator('#siteRows tr').count()==3
+    page.click('#all');page.wait_for_function('!document.querySelector("#all").disabled')
+    assert 'cooldown' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
+    page.fill('#domain','www.youtube.com');page.click('#custom');page.wait_for_function('!document.querySelector("#custom").disabled')
+    assert '403' in page.locator('#customResult').inner_text()
+    page.fill('#domain','redirect.example.com');page.click('#custom');page.wait_for_function('!document.querySelector("#custom").disabled');assert 'Redirect · code hidden' in page.locator('#customResult').inner_text()
+    page.locator('#settings summary').click();page.select_option('#default','ip_pe_kr');assert page.locator('#country').inner_text()=='Unknown';page.locator('#settings summary').click()
+    page.locator('#settings summary').click();page.check('#auto');boot(page.evaluate("window.store"));assert page.evaluate("window.calls.length")>0
+    page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not errors,errors
+    browser.close()
+print('PASS: offline Chromium UI, mocked GeoIP/HTTP, cooldown, settings, list, custom check, mobile width, auto-check.')
