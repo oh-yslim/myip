@@ -4,23 +4,51 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>Site Status</title><link rel="stylesheet" href="style.css?v=1.1.2"><script src="app.js?v=1.1.2" defer></script>
+<title>Site Status</title><link rel="stylesheet" href="style.css?v=1.2.0"><script src="app.js?v=1.2.0" defer></script>
 </head><body>
-<header><div class="wrap brand"><span class="logo" aria-hidden="true">◉</span> Site Status <span class="version">v1.1.2</span></div></header>
+<header><div class="wrap brand"><span class="logo" aria-hidden="true">◉</span> Site Status <span class="version">v1.2.0</span></div></header>
 <main class="wrap">
-<div class="intro"><div><p class="eyebrow">NETWORK / DIAGNOSTICS</p><h1>Website Status</h1><p>Inspect your current public IP and compare website responses from this browser.</p></div><button id="all" class="primary" disabled>Check all</button></div>
-<div class="notice">Checks send requests directly to selected third parties using your current connection. No proxy, account or server-side storage. Results are not a playback or login test.</div>
-<section><div class="heading"><div><h2>Public IP / GeoIP</h2><p>Observed addresses and country reports, grouped by exact IP.</p></div><button id="geo" disabled>Refresh GeoIP</button></div>
+<div class="intro"><div><p class="eyebrow">NETWORK / DIAGNOSTICS</p><h1>Website Status</h1><p>Compare GeoIP reports and test websites from your own device.</p></div><a href="#checker" class="jump">Site Checker ↓</a></div>
+<div class="notice">GeoIP checks contact the selected providers directly. Site scripts run only when you paste them into your terminal.</div>
+<section><div class="heading"><div><h2>Public IP / GeoIP</h2><p>Observed addresses and country reports, grouped by exact IP.</p></div><button id="geo" class="primary" disabled>Refresh GeoIP</button></div>
 <div class="metrics"><div><small>Observed IPv4</small><strong id="v4">—</strong></div><div><small>Observed IPv6</small><strong id="v6">—</strong></div><div><small>Default provider country</small><strong id="country">—</strong><small id="defaultName">—</small></div></div>
 <p id="groups" class="sub">No results yet.</p><p id="geoMsg" role="status" class="sub"></p>
 <div class="tablewrap"><table><thead><tr><th>Provider</th><th>Observed IP</th><th>Country</th><th>HTTP</th><th>Result</th><th>Time</th></tr></thead><tbody id="geoRows"></tbody></table></div>
 <p class="sub" id="geoHelp">Select a provider name to open its API in a new tab. A response there may still be hidden from this page. Manual visits can use cookies and count toward rate limits.</p>
-<details id="settings"><summary>GeoIP provider settings</summary><div class="settingbody"><label>Default provider <select id="default"></select></label><div id="providerOptions" class="options"></div><label class="check"><input type="checkbox" id="auto"> Check all on future page loads</label><p class="sub">Settings are saved in this browser. No automatic retry or polling. A provider may refuse browser requests or require an API key.</p></div></details>
+<details id="settings"><summary>GeoIP provider settings</summary><div class="settingbody"><label>Default provider <select id="default"></select></label><div id="providerOptions" class="options"></div><label class="check"><input type="checkbox" id="auto"> Refresh GeoIP on future page loads</label><p class="sub">Settings are saved in this browser. No automatic retry or polling. A provider may refuse browser requests or require an API key.</p></div></details>
 <details><summary>IP database lookups &amp; service-specific results</summary><div class="settingbody"><p>Database lookups send the agreed IPv4 to two additional providers. ABEMA is a separate observation, not a country vote.</p><div class="actions"><button id="lookup" disabled>Look up agreed IPv4</button><button id="service" disabled>Check ABEMA</button></div><div class="tablewrap"><table><thead><tr><th>Provider</th><th>IP</th><th>Country</th><th>HTTP</th><th>Result</th><th>Time</th></tr></thead><tbody id="extraRows"></tbody></table></div></div></details>
 </section>
-<section><div class="heading"><div><h2>Site Checker</h2><p>Direct HTTPS GET · no cookies · redirects not followed</p></div><button id="sites" disabled>Check sites</button></div><p class="sub"><span id="siteHelp">If a code is unavailable, the site may still work. Select the domain to open it in a new tab. Open developer tools → Console to check for CORS errors.</span></p><p class="sub"><strong id="listSource">Loading list…</strong> · <a href="site-list.tsv" target="_blank" rel="noopener noreferrer">View deployed TSV</a></p><p id="siteMsg" role="status" class="sub"></p><div class="tablewrap"><table><thead><tr><th>Site</th><th>Domain</th><th>HTTP</th><th>Result</th><th>Elapsed</th><th>Checked</th></tr></thead><tbody id="siteRows"></tbody></table></div>
+<section id="checker" aria-labelledby="checkTitle">
+<div class="heading"><div><p class="eyebrow">QUICK LINKS &amp; LOCAL CHECKS</p><h2 id="checkTitle">Site Checker</h2></div><button id="sites" disabled>Refresh list</button></div>
+<p class="sub">Open a domain in your browser, or copy a script to check the list from your terminal. Results appear in the terminal.</p>
+<div class="checkerGrid">
+<div>
+<div class="heading listTop"><strong id="listSource">Loading list…</strong><a href="site-list.tsv" target="_blank" rel="noopener noreferrer">View TSV</a></div>
+<p id="siteMsg" role="status" class="sub"></p>
+<ul id="siteRows" aria-label="Quick links"></ul>
 <details><summary>Saved site list</summary><div class="settingbody"><p class="sub">Save list keeps a personal copy in this browser. Restore repository list replaces that copy and any edits with the deployed list.</p><label for="list">One name and HTTPS domain per line, separated by a tab (maximum 20).</label><textarea id="list" rows="6" spellcheck="false"></textarea><div class="actions"><button id="save" disabled>Save list</button><button id="reset" disabled>Restore repository list</button></div><p id="listMsg" role="status" class="sub"></p></div></details>
-<div class="custom"><h3>Check a public domain</h3><form id="customForm"><label class="sr" for="domain">Public domain</label><input id="domain" placeholder="example.com" required maxlength="253" autocomplete="off" spellcheck="false"><button id="custom" disabled>Check</button></form><p id="customResult" role="status" class="sub"></p></div>
+<details><summary>Check a single domain</summary>
+<div class="custom"><form id="customForm"><label class="sr" for="domain">Public domain</label><input id="domain" placeholder="example.com" required maxlength="253" autocomplete="off" spellcheck="false"><button id="custom" disabled>Use domain</button></form><p id="customResult" role="status" class="sub"></p></div></details>
+</div>
+<div>
+<div class="heading"><h3>Local check script</h3><span class="sub" id="scope"></span></div>
+<div id="single" hidden><span id="singleLink"></span><button id="back">Use full list</button></div>
+<div class="platforms" role="group" aria-label="Select a script">
+<button id="windows" aria-pressed="false">Windows<span>PowerShell</span><small id="windowsHint" hidden>Recommended</small></button>
+<button id="linux" aria-pressed="false">Linux<span>Bash</span><small id="linuxHint" hidden>Recommended</small></button>
+<button id="android" aria-pressed="false">Android<span>Termux</span><small id="androidHint" hidden>Recommended</small></button>
+</div>
+<p class="sub" id="uaHint"></p>
+<p class="agent"><strong>Browser UA</strong> <span id="ua"></span></p>
+<div class="codeBox">
+<div class="heading"><label for="script" id="scriptTitle">Script</label><button class="primary" id="copy" disabled>Copy script</button></div>
+<textarea id="script" wrap="off" readonly rows="12" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+</div>
+<p id="copyStatus" role="status" class="sub"></p>
+<p id="how" class="sub"></p>
+<p class="sub">Review the domains before running. Each HTTPS GET stops at the first response, with an 8 s timeout. HTTP 000 means no HTTP status was received. A nonzero curl exit code indicates a transfer error.</p>
+</div>
+</div>
 </section>
 <footer>Site Status · Independent of OCI-WG-Portal · All times use your browser's local timezone.</footer>
 </main></body></html>

@@ -13,7 +13,7 @@ with sync_playwright() as p:
     # The actual DOM, CSS, event handlers and application script run in Chromium.
     import re
     html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
-    html=html.replace('<link rel="stylesheet" href="style.css?v=1.1.2">','').replace('<script src="app.js?v=1.1.2" defer></script>','')
+    html=html.replace('<link rel="stylesheet" href="style.css?v=1.2.0">','').replace('<script src="app.js?v=1.2.0" defer></script>','')
     def boot(storage=None):
         page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
         page.evaluate("""({storage,list})=>{
@@ -39,17 +39,24 @@ with sync_playwright() as p:
           };
         }""",{'storage':storage,'list':(root/'site-list.tsv').read_text()})
         page.add_script_tag(content=(root/'app.js').read_text())
-        page.wait_for_function('!document.querySelector("#all").disabled')
+        page.wait_for_function('!document.querySelector("#geo").disabled')
     boot()
     assert not page.evaluate("window.calls.length"), 'No third-party calls before first click'
-    page.click('#all');page.wait_for_function('!document.querySelector("#all").disabled')
+    page.click('#geo');page.wait_for_function('!document.querySelector("#geo").disabled')
     assert page.locator('#v4').inner_text()=='8.8.8.8'
     assert page.locator('#v6').inner_text()=='2001:4860:4860::8888'
     assert 'JP' in page.locator('#country').inner_text()
     assert 'Different country' in page.locator('#geoRows tr').filter(has_text='Country.is').inner_text()
     assert 'Rate limited' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
-    assert '403' in page.locator('#siteRows tr').filter(has_text='Video').inner_text()
-    assert 'Unreadable · CORS or network' in page.locator('#siteRows tr').filter(has_text='Documentation').inner_text()
+    assert page.locator('#siteRows a').count()==7
+    assert page.locator('#siteRows a').nth(3).get_attribute('href')=='https://www.navitime.co.jp/'
+    page.click('#windows')
+    assert 'curl.exe -q' in page.locator('#script').input_value()
+    page.click('#android')
+    assert 'pkg install curl' in page.locator('#script').input_value()
+    page.click('#linux')
+    assert '/dev/null' in page.locator('#script').input_value()
+    assert page.evaluate('window.calls.length')==16
     page.get_by_text('IP database lookups & service-specific results').click()
     page.click('#lookup');page.wait_for_function('!document.querySelector("#lookup").disabled')
     assert 'JP' in page.locator('#extraRows tr').filter(has_text='FreeIPAPI').inner_text()
@@ -58,17 +65,20 @@ with sync_playwright() as p:
     page.locator('#settings summary').click();page.select_option('#default','country_is')
     assert 'US' in page.locator('#country').inner_text()
     page.get_by_text('Saved site list',exact=True).click();page.fill('#list','Test\twww.google.com\n');page.click('#save')
-    assert page.locator('#siteRows tr').count()==1
+    assert page.locator('#siteRows li').count()==1
     page.fill('#list','Bad\t127.0.0.1\n');page.click('#save');assert 'public DNS' in page.locator('#listMsg').inner_text()
     boot(page.evaluate("window.store"))
     assert page.locator('#default').input_value()=='country_is'
-    assert page.locator('#siteRows tr').count()==1
-    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');page.wait_for_function('!document.querySelector("#reset").disabled');assert page.locator('#siteRows tr').count()==7
-    page.click('#all');page.wait_for_function('!document.querySelector("#all").disabled')
+    assert page.locator('#siteRows li').count()==1
+    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');page.wait_for_function('!document.querySelector("#reset").disabled');assert page.locator('#siteRows li').count()==7
+    page.click('#geo');page.wait_for_function('!document.querySelector("#geo").disabled')
     assert 'cooldown' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
-    page.fill('#domain','www.youtube.com');page.click('#custom');page.wait_for_function('!document.querySelector("#custom").disabled')
-    assert '403' in page.locator('#customResult').inner_text()
-    page.fill('#domain','redirect.example.com');page.click('#custom');page.wait_for_function('!document.querySelector("#custom").disabled');assert 'Redirect · code hidden' in page.locator('#customResult').inner_text()
+    page.get_by_text('Check a single domain',exact=True).click()
+    page.fill('#domain','www.youtube.com');page.click('#custom')
+    assert 'www.youtube.com' in page.locator('#script').input_value()
+    assert 'namu.wiki' not in page.locator('#script').input_value()
+    page.click('#back')
+    assert 'namu.wiki' in page.locator('#script').input_value()
     page.locator('#settings summary').click();page.select_option('#default','ip_pe_kr');assert page.locator('#country').inner_text()=='Unknown';page.locator('#settings summary').click()
     page.locator('#settings summary').click();page.check('#auto');boot(page.evaluate("window.store"));assert page.evaluate("window.calls.length")>0
     page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

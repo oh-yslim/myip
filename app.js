@@ -32,7 +32,7 @@ const saved=load(), ids=providers.map(p=>p[0]);
 let enabled=new Set(Array.isArray(saved.enabled)?saved.enabled.filter(x=>ids.includes(x)):ids);
 if(!enabled.size)enabled.add('ipwhois');
 let defaultId=enabled.has(saved.defaultId)?saved.defaultId:[...enabled][0], auto=saved.auto===true;
-let repoList=null, localList=null, sites=[], geoRows=new Map(), extraRows=new Map(), siteRows=new Map(), busyGeo=false,busySite=false,busyExtra=false,busyCustom=false,ready=false, geoCompleted=false, geoStamp=0;
+let repoList=null, localList=null, sites=[], geoRows=new Map(), extraRows=new Map(), busyGeo=false,busySite=false,busyExtra=false,ready=false, geoCompleted=false, geoStamp=0;
 const blockedUntil=new Map();
 if(saved.blocked && typeof saved.blocked==='object')for(const p of [...providers,...extras]){const n=saved.blocked[p[0]];if(Number.isFinite(n)&&n>Date.now()&&n<Date.now()+8*86400000)blockedUntil.set(p[0],n)}
 function persist(){try{localStorage.setItem(key,JSON.stringify({enabled:[...enabled],defaultId,auto,localList,blocked:Object.fromEntries(blockedUntil)}));return true}catch{return false}}
@@ -77,7 +77,7 @@ function observed(family){const set=new Set();for(const p of [...probes,...provi
 function agreedIPv4(){const all=observed(4);if(!geoCompleted||all.length!==1)return null;const ip=all[0];return [...geoRows.entries()].filter(([k,r])=>enabled.has(k)&&r.ip===ip&&r.result==='Reported').length>=2?ip:null}
 function statusClass(s){return ['Reported','Observed','Success'].includes(s)?'status-ok':/error|denied|Invalid|Timeout|Not found/.test(s)?'status-bad':s==='Pending'||s==='Not checked'||s==='Disabled'?'':'status-warn'}
 function addRow(parent,labels,values,opts={}){const tr=document.createElement('tr');if(opts.default)tr.className='default';values.forEach((v,i)=>{const td=document.createElement('td');td.dataset.label=labels[i];if(v instanceof Node)td.append(v);else td.textContent=v??'—';if(i===opts.resultIndex&&statusClass(String(v)))td.classList.add(statusClass(String(v)));if(i===2&&opts.different)td.classList.add('different');tr.append(td)});parent.append(tr)}
-const gl=['Provider','Observed IP','Country','HTTP','Result','Time'], sl=['Site','Domain','HTTP','Result','Elapsed','Checked'];
+const gl=['Provider','Observed IP','Country','HTTP','Result','Time'];
 function providerLink(p) {
   const a=document.createElement('a');
   a.href=p[2];
@@ -102,9 +102,123 @@ function renderGeo(){const el=$('geoRows');el.replaceChildren();const d=geoRows.
  for(const [id,f] of [['v4',4],['v6',6]]){const a=observed(f);$(id).textContent=a.length===0?'—':a.join(' / ')}$('country').textContent=d?.result==='Reported'?countryLabel(d.country):geoCompleted?'Unknown':'—';$('defaultName').textContent=providers.find(p=>p[0]===defaultId)[1];const g=groups();$('groups').textContent=g.size?[...g].map(([ip,m])=>ip+': '+[...m].map(([c,n])=>flag(c)+' × '+n).join(' · ')).join(' | '):'No comparable country reports yet.';renderExtras();controls()}
 function renderExtras(){const el=$('extraRows');el.replaceChildren();for(const p of extras){const r=extraRows.get(p[0])||{result:'Not checked'};addRow(el,gl,[p[1],r.ip,countryLabel(r.country),r.status,r.result,time(r.at)],{resultIndex:4})}}
 function link(host){const a=document.createElement('a');a.href='https://'+host+'/';a.textContent=host;a.target='_blank';a.rel='noopener noreferrer';return a}
-function renderSites(){const el=$('siteRows');el.replaceChildren();for(const s of sites){const r=siteRows.get(s.host)||{result:'Not checked'};addRow(el,sl,[s.name,link(s.host),r.status,r.result,r.ms==null?'—':r.ms+' ms',time(r.at)],{resultIndex:3})}}
-function controls(){const g=busyGeo||busyExtra;
- for(const id of ['geo','default','auto'])$(id).disabled=!ready||g;for(const el of $('providerOptions').querySelectorAll('input'))el.disabled=!ready||g;$('lookup').disabled=!ready||g||!agreedIPv4();$('service').disabled=!ready||g;for(const id of ['sites','save','reset','list'])$(id).disabled=!ready||busySite;$('custom').disabled=!ready||busyCustom;$('all').disabled=!ready||g||busySite}
+// The UA only selects a suggested platform. It is never part of a command.
+const platforms = {
+  windows: ['Windows PowerShell', 'Paste into Windows PowerShell 5.1 or PowerShell 7 and press Enter. Requires curl.exe.'],
+  linux: ['Linux · Bash', 'Paste into a Bash terminal with curl installed and press Enter.'],
+  android: ['Android · Termux', 'Open Termux with Bash. If needed, run pkg install curl first. Long-press to paste the script, then press Enter.']
+};
+function recommend(ua, hint) {
+  if (/android/i.test(hint)) return 'android';
+  if (/windows/i.test(hint)) return 'windows';
+  if (/linux/i.test(hint)) return 'linux';
+  if (/android/i.test(ua)) return 'android';
+  if (/windows (nt|phone)/i.test(ua)) return 'windows';
+  if (/linux/i.test(ua)) return 'linux';
+  return null;
+}
+const uaText=navigator.userAgent || '';
+const suggested=recommend(uaText,navigator.userAgentData?.platform || '');
+let selected=suggested || 'linux';
+let oneHost=null;
+$('ua').textContent=uaText || 'Unavailable';
+$('uaHint').textContent=suggested
+  ? 'Suggested for this browser. Choose any platform to switch scripts.'
+  : 'Platform unknown. Choose the terminal you will use.';
+if (suggested) $(suggested+'Hint').hidden=false;
+
+// Only normalized, validated ASCII DNS names are interpolated, never labels or raw TSV.
+function makeScript(platform, hosts) {
+  if (!hosts.length) return '';
+  const safe=hosts.map(host=>domain(host));
+  if (platform==='windows') {
+    return [
+      '& {',
+      "  if (!(Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue)) { Write-Warning 'curl.exe is required.'; return }",
+      '  $targets = @(',
+      ...safe.map(host=>"    '"+host+"'"),
+      '  )',
+      "  'HTTP  Seconds   Curl  Domain'",
+      '  foreach ($site in $targets) {',
+      "    $line = curl.exe -q -sS --max-time 8 -o NUL -w '%{http_code}  %{time_total}' -- \"https://$site/\"",
+      '    $rc = $LASTEXITCODE',
+      "    if (!$line) { $line = '000   -       ' }",
+      "    '{0}  {1,4}  {2}' -f $line, $rc, $site",
+      '  }',
+      '}'
+    ].join('\n');
+  }
+  const missing=platform==='android' ? 'Run pkg install curl in Termux first.' : 'Install curl using your package manager first.';
+  return [
+    '(',
+    "  command -v curl >/dev/null 2>&1 || { echo '"+missing+"' >&2; exit 1; }",
+    '  targets=(',
+    ...safe.map(host=>"    '"+host+"'"),
+    '  )',
+    "  echo 'HTTP  Seconds   Curl  Domain'",
+    '  for site in "${targets[@]}"; do',
+    '    rc=0',
+    "    line=$(command curl -q -sS --max-time 8 -o /dev/null -w '%{http_code}  %{time_total}' -- \"https://$site/\") || rc=$?",
+    "    printf '%s  %4s  %s\\n' \"${line:-000   -       }\" \"$rc\" \"$site\"",
+    '  done',
+    ')'
+  ].join('\n');
+}
+function renderScript() {
+  const hosts=oneHost ? [oneHost] : sites.map(s=>s.host);
+  for (const name of Object.keys(platforms)) $(name).setAttribute('aria-pressed',String(name===selected));
+  $('scope').textContent=oneHost?'Single domain':hosts.length+' '+(hosts.length===1?'domain':'domains');
+  $('single').hidden=!oneHost;
+  if (!oneHost) $('customResult').textContent='';
+  $('singleLink').replaceChildren();
+  if (oneHost) $('singleLink').append(link(oneHost));
+  $('scriptTitle').textContent=platforms[selected][0];
+  $('how').textContent=platforms[selected][1];
+  const box=$('script');
+  box.value=makeScript(selected,hosts);
+  box.placeholder='Add a domain to generate a script.';
+  box.scrollTop=0;
+  box.scrollLeft=0;
+  $('copy').disabled=!hosts.length;
+  $('copyStatus').textContent='';
+}
+for (const name of Object.keys(platforms)) {
+  $(name).onclick=()=>{selected=name;renderScript();};
+}
+$('copy').onclick=async()=>{
+  const box=$('script'), text=box.value;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (text===box.value) $('copyStatus').textContent='Copied. Paste the script into your terminal.';
+  } catch {
+    if (text!==box.value) return;
+    box.focus();
+    box.select();
+    box.setSelectionRange(0,text.length);
+    $('copyStatus').textContent='Clipboard unavailable. Use Ctrl+C or the Copy option on your device.';
+  }
+};
+function renderSites() {
+  const el=$('siteRows');
+  el.replaceChildren();
+  for (const site of sites) {
+    const li=document.createElement('li'), name=document.createElement('strong');
+    name.textContent=site.name;
+    li.append(name,link(site.host));
+    el.append(li);
+  }
+  renderScript();
+}
+function controls(){
+  const g=busyGeo||busyExtra;
+  for(const id of ['geo','default','auto']) $(id).disabled=!ready||g;
+  for(const el of $('providerOptions').querySelectorAll('input')) el.disabled=!ready||g;
+  $('lookup').disabled=!ready||g||!agreedIPv4();
+  $('service').disabled=!ready||g;
+  for(const id of ['sites','save','reset','list','custom','back']) $(id).disabled=!ready||busySite;
+  $('sites').hidden=localList!==null;
+}
 function renderSettings(){const select=$('default');select.replaceChildren();for(const p of providers.filter(p=>enabled.has(p[0]))){const o=document.createElement('option');o.value=p[0];o.textContent=p[1];select.append(o)}select.value=defaultId;$('auto').checked=auto;const box=$('providerOptions');box.replaceChildren();for(const p of providers){const label=document.createElement('label');label.className='check';const c=document.createElement('input');c.type='checkbox';c.checked=enabled.has(p[0]);c.addEventListener('change',()=>{if(!c.checked&&enabled.size===1){c.checked=true;return}if(c.checked)enabled.add(p[0]);else{enabled.delete(p[0]);geoRows.delete(p[0]);if(defaultId===p[0])defaultId=[...enabled][0]}geoCompleted=false;extraRows.clear();$('geoMsg').textContent='Provider list changed. Refresh GeoIP for a new comparison.';if(!persist())$('geoMsg').textContent+=' Settings could not be saved.';renderSettings();renderGeo()});label.append(c,document.createTextNode(p[1]));box.append(label)}controls()}
 async function runGeo(){if(busyGeo||busyExtra)return;busyGeo=true;geoCompleted=false;geoStamp=0;geoRows.clear();extraRows.clear();const active=[...providers.filter(p=>enabled.has(p[0])),...probes];for(const p of active)geoRows.set(p[0],{result:'Pending'});$('geoMsg').textContent='Checking '+active.length+' endpoints…';renderGeo();try{await pool(active,async p=>{geoRows.set(p[0],await providerCheck(p));renderGeo()});geoCompleted=true;geoStamp=Date.now();$('geoMsg').textContent=summary(geoRows)+' · Refresh after changing VPN or network.'}finally{busyGeo=false;renderGeo()}}
 function showListSource() {
@@ -138,42 +252,26 @@ async function refreshRepositoryList(restore=false) {
     localList=null;
     sites=parsed;
     if (!keepDraft) $('list').value=raw;
-    siteRows.clear();
+    oneHost=null;
     renderSites();
     showListSource();
-    if (keepDraft) $('listMsg').textContent='Your unsaved edits are still in the editor. Checks use the repository list.';
+    if (keepDraft) $('listMsg').textContent='Your unsaved edits are still in the editor. Scripts use the repository list.';
     return true;
   } catch (e) {
     const reason=e.name==='AbortError' ? 'Timeout' : e.message;
-    $('siteMsg').textContent='Could not load site-list.tsv (' + reason + '). No new site checks ran.';
+    $('siteMsg').textContent='Could not load site-list.tsv (' + reason + '). The active list is unchanged.';
     showListSource();
     return false;
   }
 }
 
-async function runSites(refresh=true) {
-  if (busySite) return;
+async function reloadList(){
+  if (busySite || localList!==null) return;
   busySite=true;
   controls();
   try {
-    if (localList === null && refresh) {
-      $('siteMsg').textContent='Loading the deployed list…';
-      if (!await refreshRepositoryList()) return;
-    }
-    if (localList === null && repoList === null) return;
-    siteRows.clear();
-    for (const site of sites) siteRows.set(site.host,{result:'Pending'});
-    renderSites();
-    if (!sites.length) {
-      $('siteMsg').textContent='No sites in this list.';
-      return;
-    }
-    $('siteMsg').textContent='Checking '+sites.length+' sites…';
-    await pool(sites,async site=>{
-      siteRows.set(site.host,await request('https://'+site.host+'/'));
-      renderSites();
-    });
-    $('siteMsg').textContent=summary(siteRows);
+    $('siteMsg').textContent='Loading the deployed list…';
+    if(await refreshRepositoryList()) $('siteMsg').textContent='List refreshed.';
   } finally {
     busySite=false;
     controls();
@@ -181,8 +279,7 @@ async function runSites(refresh=true) {
 }
 async function runExtra(service){if(busyGeo||busyExtra)return;const ip=agreedIPv4();if(!service&&(!ip||Date.now()-geoStamp>120000)){ $('geoMsg').textContent='Refresh GeoIP before database lookups (maximum age 2 minutes).';return }busyExtra=true;const list=service?[extras[2]]:extras.slice(0,2);for(const p of list)extraRows.set(p[0],{result:'Pending'});renderExtras();controls();try{await pool(list,async p=>{extraRows.set(p[0],await providerCheck(p,service?null:ip));renderExtras()})}finally{busyExtra=false;controls()}}
 $('geo').onclick=runGeo;
-$('sites').onclick=()=>runSites();
-$('all').onclick=()=>Promise.all([runGeo(),runSites()]);
+$('sites').onclick=reloadList;
 $('lookup').onclick=()=>runExtra(false);
 $('service').onclick=()=>runExtra(true);
 $('default').onchange=()=>{defaultId=$('default').value;if(!persist())$('geoMsg').textContent='Settings could not be saved.';renderGeo()};$('auto').onchange=()=>{auto=$('auto').checked;if(!persist())$('geoMsg').textContent='Settings could not be saved.'};
@@ -192,10 +289,11 @@ $('save').onclick=()=>{
     const raw=$('list').value;
     sites=parseList(raw);
     localList=raw;
-    siteRows.clear();
+    oneHost=null;
     showListSource();
     renderSites();
-    $('siteMsg').textContent='Personal list active. Select Check sites to refresh.';
+    controls();
+    $('siteMsg').textContent='Personal list active. Script updated.';
     $('listMsg').textContent=persist()?'Saved in this browser.':'Applied for this session only. Storage unavailable.';
   } catch(e) { $('listMsg').textContent=e.message; }
 };
@@ -209,29 +307,28 @@ $('reset').onclick=async()=>{
       $('listMsg').textContent='Restore failed. Your list and edits are unchanged.';
       return;
     }
-    $('siteMsg').textContent='Repository list active. Select Check sites to refresh.';
+    $('siteMsg').textContent='Repository list active. Script updated.';
     $('listMsg').textContent=persist()?'Repository list restored.':'Applied for this session only. Storage unavailable.';
   } finally {
     busySite=false;
     controls();
   }
 };
-$('customForm').onsubmit=async event=>{
+$('customForm').onsubmit=event=>{
   event.preventDefault();
-  if (busyCustom || !ready) return;
-  let host;
-  try {host=domain($('domain').value);}
-  catch(e) { $('customResult').textContent=e.message; return; }
-  busyCustom=true;
-  controls();
-  $('customResult').textContent='Checking '+host+'…';
+  if (!ready || busySite) return;
   try {
-    const r=await request('https://'+host+'/');
-    $('customResult').textContent=host+' · '+(r.status??'HTTP unknown')+' · '+r.result+' · '+r.ms+' ms · '+time(r.at);
-  } finally {
-    busyCustom=false;
-    controls();
+    oneHost=domain($('domain').value);
+    renderScript();
+    $('customResult').textContent='Single-domain script ready. Your saved list is unchanged.';
+  } catch(e) {
+    $('customResult').textContent=e.message;
   }
+};
+$('back').onclick=()=>{
+  oneHost=null;
+  $('customResult').textContent='';
+  renderScript();
 };
 (async()=>{
   if (typeof saved.localList==='string') {
@@ -250,5 +347,5 @@ $('customForm').onsubmit=async event=>{
   renderGeo();
   renderSites();
   controls();
-  if (auto) await Promise.all([runGeo(),runSites(false)]);
+  if (auto) await runGeo();
 })();

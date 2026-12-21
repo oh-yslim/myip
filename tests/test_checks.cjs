@@ -9,14 +9,19 @@ class Element {
     this.children=[]; this.textContent=''; this.disabled=false;
   }
   addEventListener(){}
+  setAttribute(n,x){this[n]=x;}
+  focus(){this.focused=true;}
+  select(){this.selected=true;}
+  setSelectionRange(a,b){this.range=[a,b];}
   append(...items){ this.children.push(...items); }
   replaceChildren(){ this.children=[]; }
   querySelectorAll(){ return []; }
 }
-async function boot(stored={},tsv=file('site-list.tsv')) {
+async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (Windows NT 10.0; Win64; x64)') {
   const elements=Object.fromEntries([...file('index.html').matchAll(/ id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const state={elements,calls:[],stored,tsv,reads:0};
   const runtime={
+    navigator:{userAgent,clipboard:{async writeText(value){if(state.denied)throw Error('Denied');state.copied=value;}}},
     location:{protocol:'https:',pathname:'/site-status/'},
     document:{createElement:()=>new Element(),createTextNode:s=>s,getElementById:id=>elements[id]},
     Node:Element,URL,TextDecoder,Response,AbortController,performance,
@@ -55,16 +60,42 @@ async function boot(stored={},tsv=file('site-list.tsv')) {
   assert.match(web.elements.listSource.textContent,/Repository list/);
   assert.equal(web.read('sites.length'),7);
   assert.equal(web.read('sites.map(x=>x.name).join(",")'),'Search,Video,Documentation,Navitime,NamuWiki,JRE,YahooJP');
-  await web.elements.all.onclick();
-  assert.equal(web.calls.length,23);
+  const ui=web.elements;
+  assert.equal(ui.siteRows.children[3].children[1].href,'https://www.navitime.co.jp/');
+  assert.ok(ui.siteRows.children.every(row=>row.children[1].target==='_blank'));
+  assert.equal(ui.windows['aria-pressed'],'true');
+  assert.equal(ui.windowsHint.hidden,false);
+  assert.match(ui.ua.textContent,/Windows NT/);
+  assert.match(ui.script.value,/curl\.exe -q/);
+  await ui.copy.onclick();
+  assert.equal(web.copied,ui.script.value);
+  for (const os of ['linux','android','windows']) {
+    ui[os].onclick();
+    assert.equal(ui[os]['aria-pressed'],'true');
+    assert.equal(ui.windowsHint.hidden,false);
+    for(const {host} of web.read('sites'))assert.ok(ui.script.value.includes("'"+host+"'"));
+    assert.ok(!ui.script.value.includes('Windows NT'));
+    if(os!=='windows'){
+      const check=require('node:child_process').spawnSync('bash',['-n'],{input:ui.script.value});
+      assert.equal(check.status,0);
+    }
+  }
+  web.denied=true;
+  await ui.copy.onclick();
+  assert.equal(ui.script.selected,true);
+  assert.deepEqual(ui.script.range,[0,ui.script.value.length]);
+  assert.equal(web.reads,1);
+  assert.equal(web.calls.length,0);
+  assert.equal(web.read("recommend('Mozilla Linux Android 16','')"),'android');
+  assert.equal(web.read("recommend('X11 Linux','')"),'linux');
+  assert.equal(web.read("recommend('X11 Linux','Android')"),'android');
+  assert.equal(web.read("recommend('iPhone OS','')"),null);
+  await ui.geo.onclick();
+  assert.equal(web.calls.length,16);
   assert.equal(web.calls.find(x=>x.url==='https://api.myip.com/').ms,15000);
   assert.ok(web.calls.every(x=>x.options.credentials==='omit'&&x.options.redirect==='manual'&&x.options.mode==='cors'));
   assert.ok(web.calls.filter(x=>!x.url.includes('myip.com')).every(x=>x.ms===8000));
-  assert.match(web.elements.siteMsg.textContent,/2\/7 .*5 unreadable/);
   assert.match(web.elements.geoMsg.textContent,/1 timed out/);
-  assert.equal(web.read("siteRows.get('docs.oracle.com').status"),null);
-  assert.equal(web.read("siteRows.get('www.youtube.com').status"),403);
-  assert.equal(web.read("siteRows.get('www.google.com').status"),200);
   assert.equal(web.read("geoRows.get('myip').result"),'Timeout · 15 s');
   assert.equal(web.read("geoRows.get('ip2location').country"),'JP');
   assert.equal(web.read("geoRows.get('ipsb').status"),429);
@@ -79,22 +110,32 @@ async function boot(stored={},tsv=file('site-list.tsv')) {
   e.domain.value='redirect.example.com';
   await e.customForm.onsubmit({preventDefault(){}});
 
-  assert.match(e.customResult.textContent,/Redirect · code hidden/);
-  for (const input of ['127.0.0.1','0x7f.0x1','*.com','example.org:1234','user@host.net','myhost.internal']) {
+  assert.ok(e.script.value.includes('redirect.example.com'));
+  assert.ok(!e.script.value.includes('www.google.com'));
+  e.back.onclick();
+  assert.ok(e.script.value.includes('www.google.com'));
+  for (const input of ['127.0.0.1','0x7f.0x1','*.com','example.org:1234','user@host.net','myhost.internal',"bad'host.org",'a.org;whoami','example.com$(id)','example.com\nrm.me','bad|example.org']) {
     e.domain.value=input;
     await e.customForm.onsubmit({preventDefault(){}});
     assert.match(e.customResult.textContent,/public DNS/);
   }
-  assert.equal(manual.calls.length,1);
+  assert.equal(manual.calls.length,0);
+  const unsafe=await boot({},"$(whoami)\ttrusted.example.org","Linux Android $(id)");
+  assert.equal(unsafe.elements.android['aria-pressed'],'true');
+  assert.ok(!unsafe.elements.script.value.includes('$(whoami)'));
+  assert.ok(!unsafe.elements.script.value.includes('$(id)'));
+  const empty=await boot({},'');
+  assert.equal(empty.elements.script.value,'');
+  assert.equal(empty.elements.copy.disabled,true);
   const auto=await boot({auto:true});
   assert.equal(auto.reads,1);
-  assert.equal(auto.calls.length,23);
+  assert.equal(auto.calls.length,16);
   const saved=await boot({localList:'Saved\twww.example.com'});
   assert.equal(saved.read('sites[0].host'),'www.example.com');
   assert.match(saved.elements.listSource.textContent,/Personal list/);
   await saved.elements.sites.onclick();
   assert.equal(saved.reads,0);
-  assert.equal(saved.calls[0].url,'https://www.example.com/');
+  assert.ok(saved.elements.script.value.includes('www.example.com'));
   saved.tsv='Bad TSV';
   await saved.elements.reset.onclick();
   assert.equal(saved.stored.localList,'Saved\twww.example.com');
@@ -106,11 +147,12 @@ async function boot(stored={},tsv=file('site-list.tsv')) {
   saved.tsv='Changed\tnext.example.com\n';
   saved.elements.list.value='Draft\tdraft.example.com';
   await saved.elements.sites.onclick();
-  assert.equal(saved.calls.at(-1).url,'https://next.example.com/');
+  assert.ok(saved.elements.script.value.includes('next.example.com'));
   assert.equal(saved.elements.list.value,'Draft\tdraft.example.com');
   saved.elements.save.onclick();
   await saved.elements.sites.onclick();
-  assert.equal(saved.calls.at(-1).url,'https://draft.example.com/');
+  assert.ok(saved.elements.script.value.includes('draft.example.com'));
+  assert.equal(saved.calls.length,0);
   assert.equal(saved.stored.localList,'Draft\tdraft.example.com');
-  console.log('PASS: web checks, timeouts, cooldowns, list reload, personal override, failed restore, drafts, auto-check.');
+  console.log('PASS: GeoIP, lists, links, UA, script selection, clipboard fallback, input safety and Bash syntax.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
