@@ -13,7 +13,7 @@ with sync_playwright() as p:
     # The actual DOM, CSS, event handlers and application script run in Chromium.
     import re
     html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
-    html=html.replace('<link rel="stylesheet" href="style.css?v=1.2.0">','').replace('<script src="app.js?v=1.2.0" defer></script>','')
+    html=html.replace('<link rel="stylesheet" href="style.css?v=1.3.0">','').replace('<script src="app.js?v=1.3.0" defer></script>','')
     def boot(storage=None):
         page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
         page.evaluate("""({storage,list})=>{
@@ -53,7 +53,7 @@ with sync_playwright() as p:
     page.click('#windows')
     assert 'curl.exe -q' in page.locator('#script').input_value()
     page.click('#android')
-    assert 'pkg install curl' in page.locator('#script').input_value()
+    assert 'apt install curl' in page.locator('#script').input_value()
     page.click('#linux')
     assert '/dev/null' in page.locator('#script').input_value()
     assert page.evaluate('window.calls.length')==16

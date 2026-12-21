@@ -1,4 +1,4 @@
-# Site Status v1.2.0
+# Site Status v1.3.0
 
 [English](README.md) · [기본 사이트 목록](site-list.tsv)
 
@@ -37,25 +37,57 @@
 1. 목록에서 도메인을 클릭하면 새 탭이 열립니다. 일괄 검사는 목록 옆의 스크립트를 이용합니다. 작은 화면에서는 목록 아래에 표시됩니다.
 2. **Windows**, **Linux**, **Android** 중 실행할 환경을 선택합니다. 사용 중인 브라우저의 User-Agent(UA)를 표시하고 추천 환경에 **Recommended**를 붙입니다. 데스크톱 모드나 UA 축소로 판정이 틀릴 수 있어 세 가지 모두 선택 가능합니다.
 3. 도메인과 코드를 확인한 뒤 **Copy script**를 누릅니다. HTTPS에서 클립보드 권한이 거부되면 선택된 텍스트를 수동으로 복사하세요.
-4. 아래의 터미널에 붙여넣고 Enter를 누릅니다. 검사 결과는 터미널에 표시되며 GitHub Pages로 전송되지 않습니다.
+4. 브라우저와 같은 기기의 터미널에 붙여넣고 Enter를 누릅니다. Linux와 Android에서 curl이 없으면 제안된 명령을 검토한 후 설치를 원할 때만 `y`를 입력하세요.
+5. 마지막 사이트 검사 후 **Results copied**가 표시되면 페이지의 **Terminal results → Paste results**를 누릅니다. 브라우저가 클립보드 읽기를 허용하지 않으면 그 아래 입력란에서 Ctrl+V 또는 길게 눌러 붙여넣기를 사용하세요.
+6. 결과 표에 검사 일시와 시간대, IP, 국가, 도메인별 HTTP 응답, 전송 시간과 curl 종료 코드가 표시됩니다. 브라우저에서 같은 주소 체계(IPv4 또는 IPv6)의 GeoIP 조회를 완료했다면 IP 비교 결과도 표시됩니다. **Clear**로 표를 지울 수 있습니다.
 
-| 환경 | 실행 프로그램 | 준비 사항 |
-| --- | --- | --- |
-| Windows | Windows PowerShell 5.1 또는 PowerShell 7 | `curl.exe` |
-| Linux | Bash | `curl` |
-| Android | [Termux](https://termux.dev/)의 Bash | curl이 없다면 Termux에서 `pkg install curl` 실행 |
+### 결과 자동 복사
 
-관리자 권한은 필요하지 않습니다. 스크립트는 브라우저에서 생성됩니다. 현재 적용된 목록의 검증된 도메인만 포함하며 표시명과 UA는 명령에 들어가지 않습니다. 목록을 변경하면 저장 후 새 스크립트를 다시 복사하세요. **Check a single domain → Use domain**으로 한 도메인만 임시로 검사할 수 있습니다. **Use full list**를 누르면 원래 목록으로 돌아갑니다.
+한 번의 검사가 끝나면 공인 IP와 도메인을 포함한 전체 결과를 클립보드에 한 번 복사합니다. 기존 클립보드 내용은 교체됩니다. 시스템 클립보드 기록과 기기 간 동기화 설정에 유의하세요. 가져온 내용은 현재 탭에서만 처리합니다. 서버로 전송하거나 코드로 실행하거나 브라우저 저장소에 남기지 않습니다. **Clear**는 시스템 클립보드에 영향을 주지 않습니다.
+
+| 실행 환경 | 자동 복사에 필요한 도구 |
+| --- | --- |
+| Windows PowerShell 5.1 또는 PowerShell 7 | `curl.exe`와 `Set-Clipboard` |
+| Linux Wayland | `wl-clipboard` 패키지의 `wl-copy` |
+| Linux X11 | `xclip` 또는 `xsel` |
+| WSL | Linux 데스크톱 도구가 없을 때 `clip.exe` 사용 가능 |
+| Android Termux | `termux-clipboard-set`과 `timeout` |
+
+일반 Termux 환경에서는 Termux와 동일한 배포처의 [Termux:API 앱](https://github.com/termux/termux-api)을 설치하고 Termux에서 `pkg install termux-api`를 실행하세요. 이미 `termux-clipboard-set`이 정상 작동하면 이 과정은 생략합니다.
+
+클립보드 도구는 자동으로 설치하지 않습니다. GUI가 없는 서버 또는 SSH 세션에서는 브라우저가 실행 중인 기기의 클립보드를 사용할 수 없을 수 있습니다. 복사에 실패해도 결과는 터미널에서 확인할 수 있습니다. 수동으로 가져오려면 `Site Status report v1`부터 마지막 도메인 행까지만 복사하세요.
+
+### curl 설치 보조 기능
+
+Linux의 POSIX 셸이나 Bash에서 실행할 수 있습니다. 실행 기기에서 다음 순서로 패키지 관리자를 확인하고 처음 발견한 도구를 사용합니다.
+
+| 계열 | 제안하는 명령 |
+| --- | --- |
+| Alpine | `apk add curl` |
+| openSUSE | `zypper install curl` |
+| Debian, Ubuntu | `apt-get install curl` |
+| Fedora, RHEL 등 | `dnf install curl`, `microdnf install curl`, `yum install curl` 순 |
+| Arch, Manjaro | `pacman -S --needed curl` |
+| Void | `xbps-install curl` |
+| apt만 있는 환경 | `apt install curl` |
+
+일반 Linux 계정에서는 설치 명령에만 `sudo` 또는 `doas`를 사용합니다. Termux에서는 일반 사용자로 `apt install curl`을 사용하고 apt가 없으면 `pkg install curl`을 제안합니다. 패키지 관리자가 추가 확인을 요구할 수 있습니다. 저장소 변경이나 전체 시스템 업그레이드는 수행하지 않습니다. 설치 거절 또는 비대화형 환경에서 curl이 없으면 검사 전에 종료합니다. 설치가 실패하면 저장소와 패키지 인덱스를 확인하세요.
+
+검사 자체는 관리자 권한이 필요 없습니다. 스크립트는 브라우저에서 생성됩니다. 현재 적용된 목록의 검증된 도메인만 포함하며 표시명과 UA는 명령에 들어가지 않습니다. 목록을 변경하면 저장 후 새 스크립트를 다시 복사하세요. **Check a single domain → Use domain**으로 한 도메인만 임시로 검사할 수 있습니다. **Use full list**를 누르면 원래 목록으로 돌아갑니다.
 
 ### 터미널 출력 예시
 
 ```text
+Site Status report v1
+Checked  2026-12-21 11:12:13 +0900
+Public IP  192.0.2.9  |  Country  JP  |  Cloudflare Trace
 HTTP  Seconds   Curl  Domain
 200   0.315000     0  ok.example.org
 403   0.242000     0  denied.example.org
 000   8.000000    28  slow.example.org
 ```
 
+- 첫 사이트를 검사하기 전에 Cloudflare Trace로 터미널의 공인 IP와 국가를 한 번 조회합니다. 제한 시간은 5초입니다. 조회 실패 시 Unknown을 표시하고 사이트 검사를 진행합니다. 목적지별 네트워크 경로나 IPv4·IPv6 사용 여부에 따라 IP가 다를 수 있습니다.
 - HTTPS 루트 경로에 GET을 한 번씩 순서대로 요청합니다. 도메인당 최대 8초이며 자동 재시도와 리다이렉트 추적은 없습니다. 응답 본문은 저장하지 않습니다. Seconds는 전송에 걸린 전체 시간입니다.
 - HTTP 403은 서버의 거부 응답입니다. 000은 HTTP 상태를 받지 못했다는 표기입니다. Curl 0은 전송이 완료되었다는 뜻이므로 HTTP 403과 함께 표시될 수 있습니다.
 - curl 종료 코드 6은 DNS 오류, 7은 연결 실패, 28은 시간 초과, 60은 인증서 검증 실패를 의미합니다. HTTP 상태를 받은 뒤 전송이 실패할 수도 있습니다. 한 건이 실패해도 다음 사이트를 검사합니다.
@@ -100,7 +132,7 @@ GeoIP 조회는 브라우저에서 실행하므로 제공자의 CORS 설정에 �
 - `tests/test_browser.py`: 오프라인 Chromium 테스트 (개발 테스트에만 Python Playwright 필요)
 - `tests/test_checks.cjs`는 Node.js 20 이상에서 `node tests/test_checks.cjs`로 실행합니다. 외부 네트워크 요청 없이 목록 갱신과 저장·복원, 응답 처리 등을 모의 시험합니다.
 
-v1.2.0에서는 Linux의 로컬 HTTPS 서버와 Bash에서 Linux용 및 Termux용 코드의 200·302·403·429 응답과 8초 시간 초과를 확인했습니다. UA 추천, 복사와 수동 선택, 목록 처리는 모의 시험으로 검증했습니다. Windows PowerShell, Android 실기기와 실제 브라우저의 권한 동작은 별도 검증이 필요합니다.
+Linux에서 `node tests/test_shell.cjs`로 패키지 관리자 선택, 설치 동의와 거절, 복사 도구 선택, 결과 파싱을 모의 시험합니다. util-linux의 script 명령이 필요합니다. 이 테스트는 실제 패키지를 설치하지 않습니다. Linux의 로컬 HTTPS 서버에서 두 셸 스크립트를 검증했습니다. Windows PowerShell, Android 실기기, 실제 데스크톱 클립보드와 브라우저 권한 동작은 별도 확인이 필요합니다.
 
 ## 참고 자료
 
@@ -112,3 +144,8 @@ v1.2.0에서는 Linux의 로컬 HTTPS 서버와 Bash에서 Linux용 및 Termux�
 - https://learn.microsoft.com/en-us/windows/curl/
 - https://curl.se/docs/manpage.html
 - https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText
+
+- https://www.cloudflare.com/cdn-cgi/trace
+- https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/readText
+- https://github.com/bugaevc/wl-clipboard
+- https://github.com/termux/termux-api

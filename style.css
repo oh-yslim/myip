@@ -34,3 +34,9 @@
 #copyStatus:not(:empty){font-weight:650;color:var(--accent)}
 @media(max-width:850px){.checkerGrid{grid-template-columns:minmax(0,1fr);gap:12px}.checkerGrid>div+div{border-top:1px solid var(--line);padding-top:10px}}
 @media(max-width:430px){.platforms{gap:4px}.platforms button{font-size:13px}.platforms button small{font-size:clamp(9px,2.55vw,11px)}.codeBox label{font-size:13px}}
+
+.reports{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+#manualPaste{resize:vertical;min-height:44px;font:14px/1.6 system-ui}
+#reportTime{font-size:15px}
+#reportRows td:first-child{font-family:ui-monospace,monospace}
+#comparison:not(:empty){padding:10px;background:var(--soft);border-left:3px solid var(--accent)}

@@ -21,7 +21,7 @@ async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (
   const elements=Object.fromEntries([...file('index.html').matchAll(/ id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const state={elements,calls:[],stored,tsv,reads:0};
   const runtime={
-    navigator:{userAgent,clipboard:{async writeText(value){if(state.denied)throw Error('Denied');state.copied=value;}}},
+    navigator:{userAgent,clipboard:{async readText(){if(state.denied)throw Error('Denied');return state.copied;},async writeText(value){if(state.denied)throw Error('Denied');state.copied=value;}}},
     location:{protocol:'https:',pathname:'/site-status/'},
     document:{createElement:()=>new Element(),createTextNode:s=>s,getElementById:id=>elements[id]},
     Node:Element,URL,TextDecoder,Response,AbortController,performance,
@@ -71,6 +71,8 @@ async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (
   assert.equal(web.copied,ui.script.value);
   for (const os of ['linux','android','windows']) {
     ui[os].onclick();
+    assert.match(ui.script.value,/www.cloudflare.com\/cdn-cgi\/trace/);
+    assert.ok(ui.script.value.includes({windows:'Set-Clipboard',linux:'wl-copy',android:'termux-clipboard-set'}[os]));
     assert.equal(ui[os]['aria-pressed'],'true');
     assert.equal(ui.windowsHint.hidden,false);
     for(const {host} of web.read('sites'))assert.ok(ui.script.value.includes("'"+host+"'"));
@@ -154,5 +156,35 @@ async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (
   assert.ok(saved.elements.script.value.includes('draft.example.com'));
   assert.equal(saved.calls.length,0);
   assert.equal(saved.stored.localList,'Draft\tdraft.example.com');
+  const valid=[
+    'Site Status report v1','Checked  2026-12-21 10:12:13 +09:00',
+    'Public IP  8.8.8.8  |  Country  JP  |  Cloudflare Trace','HTTP  Seconds   Curl  Domain',
+    '200  0.120000  0  www.google.com','403  0.200000  0  www.youtube.com','000  8.0000  28  docs.oracle.com'
+  ].join('\r\n');
+  web.denied=false;
+  web.copied=valid;
+  const before=web.calls.length;
+  await ui.pasteReport.onclick();
+  assert.equal(ui.reportRows.children.length,3);
+  assert.equal(ui.reportRows.children[1].children[4].textContent,'Access denied');
+  assert.equal(ui.reportRows.children[2].children[4].textContent,'Timeout');
+  assert.match(ui.comparison.textContent,/matches a browser/);
+  assert.equal(ui.reportIP.textContent,'8.8.8.8');
+  assert.equal(web.calls.length,before);
+  assert.ok(!JSON.stringify(web.stored).includes('8.8.8.8'));
+  ui.clearReport.onclick();
+  assert.equal(ui.reportView.hidden,true);
+  web.denied=true;
+  await ui.pasteReport.onclick();
+  assert.ok(ui.manualPaste.focused);
+  ui.manualPaste.onpaste({preventDefault(){},clipboardData:{getData:()=>valid.replace('8.8.8.8','1.1.1.1')}});
+  assert.match(ui.comparison.textContent,/differs from/);
+  for (const invalid of ['not a report',valid.replace('www.google.com','<script>'),valid.replace('www.google.com','www.youtube.com'),valid.replace('200  ','999  '),valid.repeat(200)]) {
+    ui.manualPaste.value=invalid;
+    ui.manualPaste.oninput();
+    assert.equal(ui.reportView.hidden,true);
+    assert.equal(ui.manualPaste.value,'');
+    assert.match(ui.reportMsg.textContent,/No valid/);
+  }
   console.log('PASS: GeoIP, lists, links, UA, script selection, clipboard fallback, input safety and Bash syntax.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

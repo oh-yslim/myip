@@ -8,7 +8,7 @@ Check the public IP addresses observed by several GeoIP services, compare their 
 
 1. Extract the ZIP and commit the files at the root of your repository on `main`. The web app uses `index.html`, `app.js`, `style.css`, `site-list.tsv`, and `.nojekyll`. Keep both README files at the root.
 2. Open **Settings → Pages → Build and deployment**. Choose **Deploy from a branch**, **main**, and **/ (root)**. Click **Save**.
-3. Open **Actions** and check the Pages run for your commit. After deployment, open **Settings → Pages → Visit site**. The header shows **v1.2.0**.
+3. Open **Actions** and check the Pages run for your commit. After deployment, open **Settings → Pages → Visit site**. The header shows **v1.3.0**.
 
 Use the published HTTPS URL. Opening the HTML file directly from disk can prevent the browser from reading the TSV file.
 
@@ -24,17 +24,43 @@ Use the published HTTPS URL. Opening the HTML file directly from disk can preven
 1. Click a domain to open it in a new tab. For a batch check, use the script beside the list (below it on small screens).
 2. Choose **Windows**, **Linux** or **Android**. The browser user agent (UA) is displayed locally and helps suggest a platform. Desktop mode and reduced UA strings can give the wrong hint. All three choices remain available. The UA string is never inserted into the script.
 3. Review the displayed domains and script. Click **Copy script** over HTTPS. If the browser denies clipboard access, copy the selected text manually.
-4. Paste the block into the appropriate terminal and press Enter. The terminal prints each result. No script execution or result upload takes place on GitHub Pages.
+4. Paste the block into a terminal on the same device and press Enter. If curl is missing, Linux and Android show the proposed install command. Only type `y` if you want to install it.
+5. Wait for **Results copied**. Return to **Terminal results → Paste results**. If browser access is blocked, use Ctrl+V or long-press and paste in the field. The app reads the clipboard only when you request it.
+6. The table displays HTTP and curl results, the terminal time, and the observed public IP and country. If the browser has completed a GeoIP check for the same IP family, the app compares addresses. **Clear** clears the table in this tab. Clipboard contents and system clipboard history are separate.
 
-| Platform | Terminal | Requirements |
+### Automatic copying
+
+After the final site, the script tries to replace the clipboard with a single text report, including the IP and domains. It prints results even without clipboard support. Reports are parsed locally, never executed, uploaded or saved in browser storage. Review system clipboard sync settings if the list is private.
+
+| Platform | Terminal | Clipboard support |
 | --- | --- | --- |
-| Windows | Windows PowerShell 5.1 or PowerShell 7 | `curl.exe` |
-| Linux | Bash | `curl` |
-| Android | [Termux](https://termux.dev/) with Bash | Run `pkg install curl` in Termux if needed |
+| Windows | Windows PowerShell 5.1 or PowerShell 7 with `curl.exe` | `Set-Clipboard` |
+| Linux | POSIX shell or Bash | Wayland uses `wl-copy` from `wl-clipboard`. X11 uses `xclip` or `xsel`. WSL can use `clip.exe`. |
+| Android | [Termux](https://termux.dev/) | `termux-clipboard-set` and `timeout`. For standard builds, install the compatible [Termux:API app](https://github.com/termux/termux-api) from the same source and run `pkg install termux-api`. |
 
-No elevated privileges are required. To check a single host, open **Check a single domain**, enter a bare public domain, then select **Use domain**. **Use full list** returns to the saved list. Scripts contain a snapshot of the validated domains. After edits, save the list and copy the updated script again.
+The script does not install clipboard helpers. A headless or remote SSH session may have no access to the clipboard of the device running the browser. If copying fails, the script reports that. For manual import, select only the lines from `Site Status report v1` through the final domain row.
+
+### Installing curl when missing
+
+The Linux script checks available package managers on the device running the script. It uses the first available command in this order.
+
+| Package manager | Proposed command |
+| --- | --- |
+| Alpine | `apk add curl` |
+| openSUSE | `zypper install curl` |
+| Debian, Ubuntu | `apt-get install curl` |
+| Fedora, RHEL and related distributions | `dnf install curl`, `microdnf install curl` or `yum install curl` |
+| Arch, Manjaro | `pacman -S --needed curl` |
+| Void | `xbps-install curl` |
+| APT fallback | `apt install curl` |
+
+A non-root Linux user needs sudo or doas for the installation only. In a regular Termux session the script uses `apt install curl` or falls back to `pkg install curl`. It does not change repository sources, refresh all package indexes, or run a system upgrade. A package manager may prompt again. If installation fails, check the configured repositories and package indexes before trying again. Declining or running without an interactive terminal when curl is missing skips installation and stops the check.
+
+The checks themselves need no elevated privileges. To check a single host, open **Check a single domain**, enter a bare public domain, then select **Use domain**. **Use full list** returns to the saved list. Scripts contain a snapshot of the validated domains. After edits, save the list and copy the updated script again.
 
 ### Terminal output
+
+The terminal first contacts Cloudflare Trace once (5-second limit). If unavailable, the report shows Unknown and the checks continue. This IP is specific to that connection. Other destinations may use a different route, proxy or address family.
 
 One HTTPS GET per domain, in list order, with an eight-second limit per request. The script checks the root path, verifies TLS, discards the body and does not send browser cookies, follow redirects or retry. The elapsed time includes body transfer. One failed request does not stop the batch.
 
@@ -76,9 +102,14 @@ Only check domains you trust. The host and third-party services can log requests
 
 Run `node tests/test_checks.cjs` with Node.js 20 or later for offline tests using simulated responses. The optional browser test in `tests/test_browser.py` requires Python, Playwright, and Chromium at `/usr/bin/chromium`.
 
-For v1.2.0, both Bash variants were tested on Linux against local HTTPS responses (200, 302, 403, 429 and an 8-second timeout). UA selection, copying and list handling used simulated browser APIs. Windows PowerShell, physical Android devices and real browser prompts remain unverified.
+On Linux, `node tests/test_shell.cjs` uses temporary command substitutes and util-linux script to check package selection, consent, clipboard routing, and report parsing. It does not install software. The shell scripts were also run against a local HTTPS server. Real desktop clipboards, PowerShell, physical Android devices and browser permission prompts remain unverified.
 
 [GitHub Pages configuration](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Publication timing](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site) · [CORS errors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS/Errors)
 
 
 [Windows curl](https://learn.microsoft.com/en-us/windows/curl/) · [curl manual](https://curl.se/docs/manpage.html) · [Clipboard API](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText)
+
+- https://www.cloudflare.com/cdn-cgi/trace
+- https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/readText
+- https://github.com/bugaevc/wl-clipboard
+- https://github.com/termux/termux-api

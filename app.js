@@ -98,15 +98,15 @@ function summary(rows) {
   if (timedOut) parts.push(timedOut + ' timed out');
   return parts.join(' · ') + ' · ' + new Date().toLocaleString();
 }
-function renderGeo(){const el=$('geoRows');el.replaceChildren();const d=geoRows.get(defaultId);for(const p of [...providers,...probes]){const r=geoRows.get(p[0])||{result:ids.includes(p[0])&&!enabled.has(p[0])?'Disabled':'Not checked'};const diff=d?.result==='Reported'&&r.result==='Reported'&&d.ip===r.ip&&d.country!==r.country;addRow(el,gl,[providerLink(p),r.ip,countryLabel(r.country),r.status,r.result+(diff?' · Different country':''),time(r.at)],{default:p[0]===defaultId,different:diff,resultIndex:4})}
+function renderGeo(){compareReport();const el=$('geoRows');el.replaceChildren();const d=geoRows.get(defaultId);for(const p of [...providers,...probes]){const r=geoRows.get(p[0])||{result:ids.includes(p[0])&&!enabled.has(p[0])?'Disabled':'Not checked'};const diff=d?.result==='Reported'&&r.result==='Reported'&&d.ip===r.ip&&d.country!==r.country;addRow(el,gl,[providerLink(p),r.ip,countryLabel(r.country),r.status,r.result+(diff?' · Different country':''),time(r.at)],{default:p[0]===defaultId,different:diff,resultIndex:4})}
  for(const [id,f] of [['v4',4],['v6',6]]){const a=observed(f);$(id).textContent=a.length===0?'—':a.join(' / ')}$('country').textContent=d?.result==='Reported'?countryLabel(d.country):geoCompleted?'Unknown':'—';$('defaultName').textContent=providers.find(p=>p[0]===defaultId)[1];const g=groups();$('groups').textContent=g.size?[...g].map(([ip,m])=>ip+': '+[...m].map(([c,n])=>flag(c)+' × '+n).join(' · ')).join(' | '):'No comparable country reports yet.';renderExtras();controls()}
 function renderExtras(){const el=$('extraRows');el.replaceChildren();for(const p of extras){const r=extraRows.get(p[0])||{result:'Not checked'};addRow(el,gl,[p[1],r.ip,countryLabel(r.country),r.status,r.result,time(r.at)],{resultIndex:4})}}
 function link(host){const a=document.createElement('a');a.href='https://'+host+'/';a.textContent=host;a.target='_blank';a.rel='noopener noreferrer';return a}
 // The UA only selects a suggested platform. It is never part of a command.
 const platforms = {
   windows: ['Windows PowerShell', 'Paste into Windows PowerShell 5.1 or PowerShell 7 and press Enter. Requires curl.exe.'],
-  linux: ['Linux · Bash', 'Paste into a Bash terminal with curl installed and press Enter.'],
-  android: ['Android · Termux', 'Open Termux with Bash. If needed, run pkg install curl first. Long-press to paste the script, then press Enter.']
+  linux: ['Linux · Shell', 'Paste into a Linux shell. If curl is missing, review the proposed install command. Only installation may require sudo or doas.'],
+  android: ['Android · Termux', 'Paste into a regular Termux session. If curl is missing, confirm the proposed installation. No root access is needed.']
 };
 function recommend(ua, hint) {
   if (/android/i.test(hint)) return 'android';
@@ -132,38 +132,238 @@ function makeScript(platform, hosts) {
   if (!hosts.length) return '';
   const safe=hosts.map(host=>domain(host));
   if (platform==='windows') {
-    return [
-      '& {',
-      "  if (!(Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue)) { Write-Warning 'curl.exe is required.'; return }",
-      '  $targets = @(',
-      ...safe.map(host=>"    '"+host+"'"),
-      '  )',
-      "  'HTTP  Seconds   Curl  Domain'",
-      '  foreach ($site in $targets) {',
-      "    $line = curl.exe -q -sS --max-time 8 -o NUL -w '%{http_code}  %{time_total}' -- \"https://$site/\"",
-      '    $rc = $LASTEXITCODE',
-      "    if (!$line) { $line = '000   -       ' }",
-      "    '{0}  {1,4}  {2}' -f $line, $rc, $site",
-      '  }',
-      '}'
-    ].join('\n');
+    return `& {
+  if (!(Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue)) { Write-Warning 'curl.exe is required.'; return }
+  $targets = @(
+${safe.map(host=>"    '"+host+"'").join('\n')}
+  )
+  $report = [System.Collections.Generic.List[string]]::new()
+  function Write-SiteStatusLine([string]$text) {
+    $report.Add($text)
+    $text
   }
-  const missing=platform==='android' ? 'Run pkg install curl in Termux first.' : 'Install curl using your package manager first.';
-  return [
-    '(',
-    "  command -v curl >/dev/null 2>&1 || { echo '"+missing+"' >&2; exit 1; }",
-    '  targets=(',
-    ...safe.map(host=>"    '"+host+"'"),
-    '  )',
-    "  echo 'HTTP  Seconds   Curl  Domain'",
-    '  for site in "${targets[@]}"; do',
-    '    rc=0',
-    "    line=$(command curl -q -sS --max-time 8 -o /dev/null -w '%{http_code}  %{time_total}' -- \"https://$site/\") || rc=$?",
-    "    printf '%s  %4s  %s\\n' \"${line:-000   -       }\" \"$rc\" \"$site\"",
-    '  done',
-    ')'
-  ].join('\n');
+  Write-SiteStatusLine 'Site Status report v1'
+  Write-SiteStatusLine ('Checked  ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz'))
+  $publicIP = 'Unknown'
+  $country = 'Unknown'
+  $trace = curl.exe -q -fsS --max-time 5 --max-filesize 8192 https://www.cloudflare.com/cdn-cgi/trace
+  if ($LASTEXITCODE -eq 0) {
+    foreach ($item in $trace) {
+      if ($item -cmatch '^ip=([0-9a-fA-F:.]+)$') {
+        $address = $null
+        if ([System.Net.IPAddress]::TryParse($Matches[1], [ref]$address)) { $publicIP = $address.ToString() }
+      }
+      if ($item -cmatch '^loc=([A-Z]{2})$' -and $Matches[1] -ne 'XX') { $country = $Matches[1] }
+    }
+  }
+  if ($publicIP -eq 'Unknown') { $country = 'Unknown' }
+  Write-SiteStatusLine "Public IP  $publicIP  |  Country  $country  |  Cloudflare Trace"
+  Write-SiteStatusLine 'HTTP  Seconds   Curl  Domain'
+  foreach ($site in $targets) {
+    $line = curl.exe -q -sS --max-time 8 -o NUL -w '%{http_code}  %{time_total}' -- "https://$site/"
+    $rc = $LASTEXITCODE
+    if (!$line) { $line = '000   -       ' }
+    Write-SiteStatusLine ('{0}  {1,4}  {2}' -f $line, $rc, $site)
+  }
+  try {
+    Set-Clipboard -Value ($report -join [Environment]::NewLine) -ErrorAction Stop
+    'Results copied. Select Paste results on the page.'
+  } catch {
+    Write-Warning 'Clipboard unavailable. The results are shown above.'
+  }
+}`;
+  }
+  // Keep installation separate from the domain list. Only fixed package names
+  // and commands can reach the optional privilege helper.
+  const install = platform==='android'
+    ? `    case "\${PREFIX:-}" in
+      */files/usr) ;;
+      *) [ -n "\${TERMUX_VERSION:-}" ] || { echo 'Open this script in Termux.' >&2; exit 1; } ;;
+    esac
+    if [ "$(id -u)" = 0 ]; then echo 'Open a regular Termux session without root.' >&2; exit 1; fi
+    if command -v apt >/dev/null 2>&1; then set -- apt install curl
+    elif command -v pkg >/dev/null 2>&1; then set -- pkg install curl
+    else echo 'Termux package tools are missing. Check your Termux installation.' >&2; exit 1
+    fi`
+    : `    if [ -n "\${TERMUX_VERSION:-}" ]; then
+      echo 'Use the Android script inside Termux.' >&2
+      exit 1
+    fi
+    for manager in apk zypper apt-get dnf microdnf yum pacman xbps-install apt; do
+      if command -v "$manager" >/dev/null 2>&1; then break; fi
+      manager=
+    done
+    case "$manager" in
+      apk) set -- apk add curl ;;
+      zypper|apt-get|apt|dnf|microdnf|yum) set -- "$manager" install curl ;;
+      pacman) set -- pacman -S --needed curl ;;
+      xbps-install) set -- xbps-install curl ;;
+      *) echo 'Unknown package manager. Install curl from your distribution first.' >&2; exit 1 ;;
+    esac
+    if [ "$(id -u)" != 0 ]; then
+      if command -v sudo >/dev/null 2>&1; then set -- sudo "$@"
+      elif command -v doas >/dev/null 2>&1; then set -- doas "$@"
+      else echo "Ask an administrator to run $*" >&2; exit 1
+      fi
+    fi`;
+  const clipboard = platform==='android'
+    ? `    command -v termux-clipboard-set >/dev/null 2>&1 || return 1
+    command -v timeout >/dev/null 2>&1 || return 1
+    command timeout 5 termux-clipboard-set`
+    : `    if [ -n "\${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+      command wl-copy
+    elif [ -n "\${DISPLAY:-}" ] && command -v xclip >/dev/null 2>&1; then
+      command xclip -selection clipboard
+    elif [ -n "\${DISPLAY:-}" ] && command -v xsel >/dev/null 2>&1; then
+      command xsel --clipboard --input
+    elif [ -n "\${WSL_DISTRO_NAME:-}" ] && command -v clip.exe >/dev/null 2>&1; then
+      command clip.exe
+    else
+      return 1
+    fi`;
+  const targets = safe.map(host=>"'"+host+"'").join(" "+String.fromCharCode(92)+"\n      ");
+  return `(
+  if ! command -v curl >/dev/null 2>&1; then
+${install}
+    echo "curl is missing. Proposed command: $*"
+    if [ ! -t 0 ]; then echo 'Run the command above in an interactive terminal.' >&2; exit 1; fi
+    printf 'Install curl now? [y/N] '
+    IFS= read -r answer || exit 1
+    case "$answer" in
+      y|Y|yes|YES|Yes) command "$@" || { echo 'Installation failed. Check package indexes and permissions.' >&2; exit 1; } ;;
+      *) echo 'Installation cancelled. No checks ran.'; exit 1 ;;
+    esac
+  fi
+  command curl -q --version >/dev/null 2>&1 || { echo 'curl could not start. Check the installation.' >&2; exit 1; }
+  report='Site Status report v1'
+  echo "$report"
+  emit_line() {
+    printf '%s\\n' "$1"
+    report="$report
+$1"
+  }
+  emit_line "Checked  $(date '+%Y-%m-%d %H:%M:%S %z')"
+  ip=Unknown
+  country=Unknown
+  if trace=$(command curl -q -fsS --max-time 5 --max-filesize 8192 https://www.cloudflare.com/cdn-cgi/trace); then
+    while IFS='=' read -r field value; do
+      case "$field" in
+        ip) case "$value" in *[!0-9a-fA-F.:]*|'') ;; *:*|*.*.*.*) ip=$value ;; esac ;;
+        loc) case "$value" in XX) ;; [A-Z][A-Z]) country=$value ;; esac ;;
+      esac
+    done <<TRACE_END
+$trace
+TRACE_END
+  fi
+  if [ "$ip" = Unknown ]; then country=Unknown; fi
+  emit_line "Public IP  $ip  |  Country  $country  |  Cloudflare Trace"
+  emit_line 'HTTP  Seconds   Curl  Domain'
+  for site in ${targets}; do
+    rc=0
+    line=$(command curl -q -sS --max-time 8 -o /dev/null -w '%{http_code}  %{time_total}' -- "https://$site/") || rc=$?
+    emit_line "$(printf '%s  %4s  %s' "\${line:-000   -       }" "$rc" "$site")"
+  done
+  copy_report() {
+${clipboard}
+  }
+  if printf '%s\\n' "$report" | copy_report >/dev/null 2>&1; then
+    echo 'Results copied. Select Paste results on the page.'
+  else
+    echo '${platform==='android'?'Copy unavailable. Check Termux:API and the termux-api package.':'Copy unavailable. Check your desktop clipboard tools or paste the output manually.'}' >&2
+  fi
+)`;
 }
+// Accept only the bounded text format emitted by the local scripts.
+// Never execute pasted text or fetch a host from a pasted report.
+function parseReport(text) {
+  const invalid=()=>{throw Error('Invalid report');};
+  if (typeof text!=='string' || text.length>12000) invalid();
+  const lines=text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  if (lines.length<5 || lines.length>24 || lines.shift()!=='Site Status report v1') invalid();
+  const stamp=/^Checked\s+(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:?\d\d)$/.exec(lines.shift());
+  const info=/^Public IP\s+(Unknown|[0-9a-fA-F:.]{2,45})\s+\|\s+Country\s+(Unknown|[A-Z]{2})\s+\|\s+Cloudflare Trace$/.exec(lines.shift());
+  if (!stamp || !info || !/^HTTP\s+Seconds\s+Curl\s+Domain$/.test(lines.shift())) invalid();
+  const seen=new Set();
+  const rows=lines.map(line=>{
+    const m=/^(000|[1-5]\d\d)\s+(\d{1,5}(?:[.,]\d{1,9})?|-)\s+(\d{1,3})\s+(\S+)$/.exec(line);
+    if (!m) invalid();
+    const host=domain(m[4]);
+    if (seen.has(host) || Number(m[3])>255) invalid();
+    seen.add(host);
+    return {host,status:m[1],seconds:m[2].replace(',','.'),rc:Number(m[3])};
+  });
+  return {at:stamp[1],ip:info[1],country:code(info[2]),rows};
+}
+let report=null;
+let pasteId=0;
+function compareReport() {
+  if (!report) return;
+  const current=oneHost?[oneHost]:sites.map(s=>s.host);
+  const notes=[];
+  if (current.length!==report.rows.length || report.rows.some((r,i)=>r.host!==current[i])) {
+    notes.push('The pasted domains or their order differ from the current script.');
+  }
+  const terminal=normalizeIP(report.ip);
+  if (terminal && geoCompleted) {
+    const ips=observed(terminal.includes(':')?6:4);
+    if (ips.length) notes.push(ips.includes(terminal)
+      ? 'The terminal IP matches a browser observation.'
+      : 'The terminal IP differs from the last browser check. Refresh GeoIP and verify VPN routing.');
+  }
+  $('comparison').textContent=notes.join(' ');
+}
+function clearReport() {
+  pasteId++;
+  report=null;
+  $('manualPaste').value='';
+  $('reportView').hidden=true;
+  $('clearReport').hidden=true;
+  $('reportRows').replaceChildren();
+  for (const id of ['reportMsg','comparison','reportIP','reportCountry','reportTime']) $(id).textContent='';
+}
+function displayReport(text) {
+  clearReport();
+  try { report=parseReport(text); }
+  catch {
+    $('reportMsg').textContent='No valid Site Status report found. Run the current script and wait for the copy message.';
+    return;
+  }
+  $('reportIP').textContent=report.ip;
+  $('reportCountry').textContent=report.country?countryLabel(report.country):'Unknown';
+  $('reportTime').textContent=report.at;
+  const errors={6:'DNS error',7:'Connection failed',28:'Timeout',35:'TLS error',60:'Certificate error'};
+  for (const r of report.rows) {
+    const result=r.rc ? (errors[r.rc] || 'Transfer error') : r.status==='000' ? 'No HTTP response' : httpResult(Number(r.status));
+    addRow($('reportRows'),['Domain','HTTP','Seconds','Curl','Result'],[r.host,r.status,r.seconds,r.rc,result],{resultIndex:4});
+  }
+  const ok=report.rows.filter(r=>!r.rc && r.status.startsWith('2')).length;
+  const errorsCount=report.rows.filter(r=>r.rc!==0).length;
+  $('reportMsg').textContent=report.rows.length+' checked · '+ok+' HTTP 2xx · '+errorsCount+' transfer errors';
+  $('reportView').hidden=false;
+  $('clearReport').hidden=false;
+  compareReport();
+}
+$('clearReport').onclick=clearReport;
+$('pasteReport').onclick=async()=>{
+  const attempt=++pasteId;
+  try {
+    const text=await navigator.clipboard.readText();
+    if (attempt===pasteId) displayReport(text);
+  } catch {
+    if (attempt!==pasteId) return;
+    $('reportMsg').textContent='Clipboard access unavailable. Paste the report in the field above.';
+    $('manualPaste').focus();
+  }
+};
+$('manualPaste').onpaste=event=>{
+  if (!event.clipboardData) return;
+  event.preventDefault();
+  displayReport(event.clipboardData.getData('text/plain'));
+};
+$('manualPaste').oninput=()=>{
+  if ($('manualPaste').value) displayReport($('manualPaste').value);
+};
+
 function renderScript() {
   const hosts=oneHost ? [oneHost] : sites.map(s=>s.host);
   for (const name of Object.keys(platforms)) $(name).setAttribute('aria-pressed',String(name===selected));
@@ -181,6 +381,12 @@ function renderScript() {
   box.scrollLeft=0;
   $('copy').disabled=!hosts.length;
   $('copyStatus').textContent='';
+  $('clipHelp').textContent={
+    windows:'Uses Set-Clipboard in PowerShell.',
+    linux:'Uses wl-copy, xclip, xsel or WSL clip.exe. A remote SSH shell may have no access to your device clipboard.',
+    android:'Requires termux-clipboard-set. For standard Termux, install the matching Termux:API app and run pkg install termux-api.'
+  }[selected];
+  compareReport();
 }
 for (const name of Object.keys(platforms)) {
   $(name).onclick=()=>{selected=name;renderScript();};
