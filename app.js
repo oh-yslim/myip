@@ -142,7 +142,7 @@ ${safe.map(host=>"    '"+host+"'").join('\n')}
     $report.Add($text)
     $text
   }
-  Write-SiteStatusLine 'Site Status report v1'
+  Write-SiteStatusLine 'Site Status report v2'
   Write-SiteStatusLine ('Checked  ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz'))
   $publicIP = 'Unknown'
   $country = 'Unknown'
@@ -158,12 +158,33 @@ ${safe.map(host=>"    '"+host+"'").join('\n')}
   }
   if ($publicIP -eq 'Unknown') { $country = 'Unknown' }
   Write-SiteStatusLine "Public IP  $publicIP  |  Country  $country  |  Cloudflare Trace"
-  Write-SiteStatusLine 'HTTP  Seconds   Curl  Domain'
+  Write-SiteStatusLine 'HTTP  Seconds   Curl  Domain | Server | Remote IP | HTTP version | CF'
   foreach ($site in $targets) {
-    $line = curl.exe -q -sS --max-time 8 -o NUL -w '%{http_code}  %{time_total}' -- "https://$site/"
+    $server = $remote = $protocol = $cf = $seconds = '-'
+    $status = '000'
+    $headers = $false
+    $format = '\\n@%{http_code} %{time_total} %{remote_ip}\\n'
+    curl.exe -q -sS --max-time 8 -D - -o NUL -w $format -- "https://$site/" | ForEach-Object {
+      if ($_ -match '^HTTP/(\\d(?:\\.\\d)?)\\s') {
+        $protocol = $Matches[1]
+        $server = $cf = '-'
+        $headers = $true
+      } elseif ($_ -match '^@(\\d{3}) ([0-9.,]+) *([0-9a-fA-F:.]*)$') {
+        $status = $Matches[1]
+        $seconds = $Matches[2]
+        if ($Matches[3]) { $remote = $Matches[3] }
+      } elseif ($_ -eq '') {
+        $headers = $false
+      } elseif ($headers -and $_ -match '^Server:\\s*(.*)$') {
+        $value = $Matches[1].Trim()
+        if ($value -cmatch '^[\\x20-\\x7b\\x7d-\\x7e]{1,128}$') { $server = $value }
+      } elseif ($headers -and $_ -match '^cf-mitigated:\\s*challenge\\s*$') {
+        $cf = 'challenge'
+      }
+    }
     $rc = $LASTEXITCODE
-    if (!$line) { $line = '000   -       ' }
-    Write-SiteStatusLine ('{0}  {1,4}  {2}' -f $line, $rc, $site)
+    if ($status -eq '000') { $server = $cf = $protocol = '-' }
+    Write-SiteStatusLine ("$status  $seconds  $rc  $site | $server | $remote | $protocol | $cf")
   }
   try {
     Set-Clipboard -Value ($report -join [Environment]::NewLine) -ErrorAction Stop
@@ -235,7 +256,7 @@ ${install}
     esac
   fi
   command curl -q --version >/dev/null 2>&1 || { echo 'curl could not start. Check the installation.' >&2; exit 1; }
-  report='Site Status report v1'
+  report='Site Status report v2'
   echo "$report"
   emit_line() {
     printf '%s\\n' "$1"
@@ -257,11 +278,53 @@ TRACE_END
   fi
   if [ "$ip" = Unknown ]; then country=Unknown; fi
   emit_line "Public IP  $ip  |  Country  $country  |  Cloudflare Trace"
-  emit_line 'HTTP  Seconds   Curl  Domain'
+  emit_line 'HTTP  Seconds   Curl  Domain | Server | Remote IP | HTTP version | CF'
+  # Stream the header blocks through a filter. Keep only the final response.
+  read_result() {
+    LC_ALL=C
+    export LC_ALL
+    cr=$(printf '\\r')
+    http_code=000 seconds=- remote=- protocol=- server=- cf=- headers=0 rc=1
+    while IFS= read -r line; do
+      line=\${line%"$cr"}
+      case "$line" in
+        HTTP/[0-9]*' '*)
+          protocol=\${line%% *}
+          protocol=\${protocol#HTTP/}
+          case "$protocol" in [0-9]|[0-9].[0-9]) ;; *) protocol=- ;; esac
+          server=- cf=- headers=1 ;;
+        '') headers=0 ;;
+        @[0-9][0-9][0-9]' '*)
+          read -r http_code seconds remote <<METRICS
+\${line#@}
+METRICS
+          case "$remote" in ''|*[!0-9A-Fa-f:.]*) remote=- ;; esac ;;
+        '!'[0-9]*) rc=\${line#!} ;;
+        *:*)
+          [ "$headers" = 1 ] || continue
+          read -r value <<VALUE
+\${line#*:}
+VALUE
+          case "\${line%%:*}" in
+            [Ss][Ee][Rr][Vv][Ee][Rr])
+              case "$value" in ''|*'|'*|*[![:print:]]*) ;; *)
+                if [ "\${#value}" -le 128 ]; then server=$value; fi ;;
+              esac ;;
+            [Cc][Ff]-[Mm][Ii][Tt][Ii][Gg][Aa][Tt][Ee][Dd])
+              case "$value" in [Cc][Hh][Aa][Ll][Ll][Ee][Nn][Gg][Ee]) cf=challenge ;; esac ;;
+          esac ;;
+      esac
+    done
+    if [ "$http_code" = 000 ]; then server=- cf=- protocol=-; fi
+    printf '%s  %s  %s  %s | %s | %s | %s | %s\\n' "$http_code" "$seconds" "$rc" "$site" "$server" "$remote" "$protocol" "$cf"
+  }
   for site in ${targets}; do
-    rc=0
-    line=$(command curl -q -sS --max-time 8 -o /dev/null -w '%{http_code}  %{time_total}' -- "https://$site/") || rc=$?
-    emit_line "$(printf '%s  %4s  %s' "\${line:-000   -       }" "$rc" "$site")"
+    result=$({
+      rc=0
+      command curl -q -sS --max-time 8 -D - -o /dev/null -w '\\n@%{http_code} %{time_total} %{remote_ip}\\n' -- "https://$site/" || rc=$?
+      printf '\\n!%s\\n' "$rc"
+    } | read_result)
+    emit_line "$result"
   done
   copy_report() {
 ${clipboard}
@@ -279,20 +342,33 @@ function parseReport(text) {
   const invalid=()=>{throw Error('Invalid report');};
   if (typeof text!=='string' || text.length>12000) invalid();
   const lines=text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-  if (lines.length<5 || lines.length>24 || lines.shift()!=='Site Status report v1') invalid();
+  const version=/^Site Status report v([12])$/.exec(lines.shift());
+  if (!version || lines.length<4 || lines.length>23) invalid();
   const stamp=/^Checked\s+(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:?\d\d)$/.exec(lines.shift());
   const info=/^Public IP\s+(Unknown|[0-9a-fA-F:.]{2,45})\s+\|\s+Country\s+(Unknown|[A-Z]{2})\s+\|\s+Cloudflare Trace$/.exec(lines.shift());
-  if (!stamp || !info || !/^HTTP\s+Seconds\s+Curl\s+Domain$/.test(lines.shift())) invalid();
+  const header=lines.shift().replace(/\s+/g,' ');
+  const legacy=version[1]==='1';
+  if (!stamp || !info || header!=='HTTP Seconds Curl Domain'+(legacy?'':' | Server | Remote IP | HTTP version | CF')) invalid();
   const seen=new Set();
   const rows=lines.map(line=>{
-    const m=/^(000|[1-5]\d\d)\s+(\d{1,5}(?:[.,]\d{1,9})?|-)\s+(\d{1,3})\s+(\S+)$/.exec(line);
-    if (!m) invalid();
+    const fields=line.split('|').map(v=>v.trim());
+    if (fields.length!==(legacy?1:5)) invalid();
+    const [base,server='-',remote='-',protocol='-',cf='-']=fields;
+    const m=/^(000|[1-5]\d\d)\s+(\d{1,5}(?:[.,]\d{1,9})?|-)\s+(\d{1,3})\s+(\S+)$/.exec(base);
+    if (!m || !/^[\x20-\x7e]{1,128}$/.test(server) || !/^(-|\d(?:\.\d)?)$/.test(protocol) || !/^(-|challenge)$/.test(cf)) invalid();
+    if (remote!=='-') {
+      if (!/^[a-fA-F0-9:.]{2,45}$/.test(remote)) invalid();
+      if (remote.includes(':')) {
+        try { new URL('https://['+remote+']/'); } catch { invalid(); }
+      } else if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(remote) || remote.split('.').some(n=>Number(n)>255)) invalid();
+    }
     const host=domain(m[4]);
     if (seen.has(host) || Number(m[3])>255) invalid();
     seen.add(host);
-    return {host,status:m[1],seconds:m[2].replace(',','.'),rc:Number(m[3])};
+    return {host,status:m[1],seconds:m[2].replace(',','.'),rc:Number(m[3]),
+      server:server==='-'?'—':server,remote,protocol,challenge:cf==='challenge'};
   });
-  return {at:stamp[1],ip:info[1],country:code(info[2]),rows};
+  return {at:stamp[1],ip:info[1],country:code(info[2]),rows,legacy};
 }
 let report=null;
 let pasteId=0;
@@ -317,9 +393,50 @@ function clearReport() {
   report=null;
   $('manualPaste').value='';
   $('reportView').hidden=true;
+  $('forbiddenNote').hidden=true;
   $('clearReport').hidden=true;
   $('reportRows').replaceChildren();
   for (const id of ['reportMsg','comparison','reportIP','reportCountry','reportTime']) $(id).textContent='';
+}
+function terminalResult(row) {
+  const errors={5:'Proxy DNS error',6:'DNS error',7:'Connection failed',28:'Timeout',35:'TLS error',60:'Certificate error'};
+  const status=Number(row.status);
+  const tone=row.challenge?'warn':status>=500 || !status?'bad':status>=400?'warn':status>=300?'redirect':status>=200?'ok':'warn';
+  const http=row.challenge?'Cloudflare Challenge':status===403?'Forbidden':status===429?'Too many requests':status?httpResult(status):'No HTTP response';
+  const error=errors[row.rc] || 'Transfer error';
+  return {tone,result:row.rc?(row.challenge?http+' · '+error:error):http};
+}
+function terminalRow(row) {
+  const tr=document.createElement('tr');
+  const cell=(label,value,cls='')=>{
+    const td=document.createElement('td');
+    td.dataset.label=label;
+    td.className=cls;
+    if (value instanceof Node) td.append(value);
+    else td.textContent=value;
+    tr.append(td);
+    return td;
+  };
+  const domainCell=cell('Domain',link(row.host));
+  if (row.remote!=='-' || row.protocol!=='-') {
+    const details=document.createElement('details');
+    const summary=document.createElement('summary');
+    summary.textContent='Details';
+    summary.setAttribute('aria-label','Connection details for '+row.host);
+    const remote=document.createElement('div');
+    remote.textContent='Remote IP · '+(row.remote==='-'?'—':row.remote);
+    const protocol=document.createElement('div');
+    protocol.textContent='Protocol · '+(row.protocol==='-'?'—':'HTTP/'+row.protocol);
+    details.append(summary,remote,protocol);
+    domainCell.append(details);
+  }
+  const {tone,result}=terminalResult(row);
+  cell('HTTP',row.status,'status-'+tone);
+  cell('Server',row.server,'server');
+  cell('Seconds',row.seconds);
+  cell('Curl',String(row.rc));
+  cell('Result',result,'status-'+(row.rc?'bad':tone));
+  $('reportRows').append(tr);
 }
 function displayReport(text) {
   clearReport();
@@ -331,14 +448,16 @@ function displayReport(text) {
   $('reportIP').textContent=report.ip;
   $('reportCountry').textContent=report.country?countryLabel(report.country):'Unknown';
   $('reportTime').textContent=report.at;
-  const errors={6:'DNS error',7:'Connection failed',28:'Timeout',35:'TLS error',60:'Certificate error'};
-  for (const r of report.rows) {
-    const result=r.rc ? (errors[r.rc] || 'Transfer error') : r.status==='000' ? 'No HTTP response' : httpResult(Number(r.status));
-    addRow($('reportRows'),['Domain','HTTP','Seconds','Curl','Result'],[r.host,r.status,r.seconds,r.rc,result],{resultIndex:4});
-  }
-  const ok=report.rows.filter(r=>!r.rc && r.status.startsWith('2')).length;
+  report.rows.forEach(terminalRow);
+  const forbidden=report.rows.filter(row=>row.status==='403').length;
+  $('forbiddenNote').hidden=forbidden===0;
+  const ok=report.rows.filter(r=>!r.rc && !r.challenge && r.status.startsWith('2')).length;
   const errorsCount=report.rows.filter(r=>r.rc!==0).length;
-  $('reportMsg').textContent=report.rows.length+' checked · '+ok+' HTTP 2xx · '+errorsCount+' transfer errors';
+  const summary=[report.rows.length+' checked',ok+' successful'];
+  if (forbidden) summary.push(forbidden+' forbidden (403)');
+  if (errorsCount) summary.push(errorsCount+' transfer errors');
+  if (report.legacy) summary.push('Older report without server or connection details');
+  $('reportMsg').textContent=summary.join(' · ');
   $('reportView').hidden=false;
   $('clearReport').hidden=false;
   compareReport();

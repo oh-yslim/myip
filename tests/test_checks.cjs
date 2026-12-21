@@ -166,14 +166,57 @@ async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (
   const before=web.calls.length;
   await ui.pasteReport.onclick();
   assert.equal(ui.reportRows.children.length,3);
-  assert.equal(ui.reportRows.children[1].children[4].textContent,'Access denied');
-  assert.equal(ui.reportRows.children[2].children[4].textContent,'Timeout');
+  assert.equal(ui.reportRows.children[1].children[5].textContent,'Forbidden');
+  assert.equal(ui.reportRows.children[2].children[5].textContent,'Timeout');
   assert.match(ui.comparison.textContent,/matches a browser/);
   assert.equal(ui.reportIP.textContent,'8.8.8.8');
   assert.equal(web.calls.length,before);
   assert.ok(!JSON.stringify(web.stored).includes('8.8.8.8'));
   ui.clearReport.onclick();
   assert.equal(ui.reportView.hidden,true);
+  assert.equal(ui.forbiddenNote.hidden,true);
+  const head=valid.split('\r\n').slice(0,4).join('\n').replace('v1','v2')+' | Server | Remote IP | HTTP version | CF\n';
+  const rows=[
+    '403 0.200 0 www.jreast.co.jp | AkamaiGHost | 104.70.122.74 | 1.1 | -',
+    '403 0.130 0 www.youtube.com | cloudflare | 2001:db8::12 | 2 | challenge',
+    '200 0.112 0 cdn.example.org | cloudflare | 10.0.0.1 | 3 | -',
+    '302 0.156 0 redirect.example.org | nginx/1.0 (Ubuntu) | 8.8.8.8 | 2 | -',
+    '000 0.101 6 dns.example.org | - | - | - | -',
+    '500 0.125 0 example.org | - | 8.8.8.8 | 2 | -',
+    '200 0.100 0 demo.example.org | - | 8.8.8.8 | 2 | challenge'
+  ];
+  web.copied=head+rows.join('\n');
+  await ui.pasteReport.onclick();
+  const cells=i=>ui.reportRows.children[i].children;
+  assert.equal(ui.forbiddenNote.hidden,false);
+  assert.equal(cells(0)[0].children[0].href,'https://www.jreast.co.jp/');
+  assert.equal(cells(0)[0].children[1].children[1].textContent,'Remote IP · 104.70.122.74');
+  assert.equal(cells(0)[1].className,'status-warn');
+  assert.equal(cells(0)[2].textContent,'AkamaiGHost');
+  assert.equal(cells(0)[5].textContent,'Forbidden');
+  assert.equal(cells(1)[5].textContent,'Cloudflare Challenge');
+  assert.equal(cells(2)[5].textContent,'Success');
+  assert.equal(cells(3)[1].className,'status-redirect');
+  assert.equal(cells(3)[2].textContent,'nginx/1.0 (Ubuntu)');
+  assert.equal(cells(4)[2].textContent,'—');
+  assert.equal(cells(4)[5].textContent,'DNS error');
+  assert.equal(cells(5)[1].className,'status-bad');
+  assert.equal(cells(6)[5].textContent,'Cloudflare Challenge');
+  assert.match(ui.reportMsg.textContent,/1 successful/);
+  assert.equal(web.calls.length,before);
+  assert.ok(!JSON.stringify(web.stored).includes('AkamaiGHost'));
+  web.copied=head+rows[2];
+  await ui.pasteReport.onclick();
+  assert.equal(ui.forbiddenNote.hidden,true);
+  for (const corrupt of ['bad | field','a'.repeat(129),'bad\x1b']) {
+    web.copied=head+rows[0].replace('AkamaiGHost',corrupt);
+    await ui.pasteReport.onclick();
+    assert.equal(ui.reportView.hidden,true);
+  }
+  web.copied=head+rows[0].replace('AkamaiGHost','<b>Example</b>');
+  await ui.pasteReport.onclick();
+  assert.equal(cells(0)[2].textContent,'<b>Example</b>');
+  assert.equal(cells(0)[2].children.length,0);
   web.denied=true;
   await ui.pasteReport.onclick();
   assert.ok(ui.manualPaste.focused);

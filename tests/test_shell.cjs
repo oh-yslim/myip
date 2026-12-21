@@ -16,7 +16,10 @@ const fakeCurl = `case "$*" in
     invalid) echo 'Not a valid response' ;;
     *) echo 'ip=192.0.2.9'; echo 'loc=JP' ;;
   esac ;;
-  *) echo '403  0.100000' ;;
+  *%header*|*%{header_json}*) exit 2 ;;
+  *second.example.org*)
+    printf 'HTTP/1.1 200 Connection established\\r\\nServer: ProxySecret\\r\\n\\r\\nHTTP/2 403 \\r\\nsErVeR: cloudflare\\r\\nCF-Mitigated: Challenge\\r\\nSet-Cookie: never-copy\\r\\n\\r\\n@403 0.100000 2001:db8::21\\n' ;;
+  *) printf 'HTTP/1.1 103 Early Hints\\r\\ncf-mitigated: challenge\\r\\n\\r\\nHTTP/1.1 403 Forbidden\\r\\nServer: AkamaiGHost\\r\\nSet-Cookie: never-copy\\r\\n\\r\\n@403 0.123456 192.0.2.1\\n' ;;
 esac`;
 function run({manager,helper='',uid=1000,answer='y',interactive=true,android=false,
               installed=false,fail=false,trace='',clipboard='',shell='/bin/dash',termux=android}={}) {
@@ -80,7 +83,7 @@ for(const trace of ['invalid','fail']){
   assert.match(r.output,/403.*second.example.org/);
 }
 const parse=vm.runInNewContext(app.slice(app.indexOf('function domain('),app.indexOf('function parseList('))+
-  'function code(x){return x;}'+app.slice(app.indexOf('function parseReport('),app.indexOf('let report=null'))+'\nparseReport');
+  'function code(x){return x;}'+app.slice(app.indexOf('function parseReport('),app.indexOf('let report=null'))+'\nparseReport',{URL});
 for (const clipboard of ['wl-copy','xclip','xsel','clip.exe','termux-clipboard-set']) {
   const android=clipboard==='termux-clipboard-set';
   const r=run({installed:true,clipboard,android,shell:android?'/bin/bash':'/bin/dash',interactive:false});
@@ -92,6 +95,15 @@ for (const clipboard of ['wl-copy','xclip','xsel','clip.exe','termux-clipboard-s
   assert.equal(report.country,'JP');
   assert.equal(report.rows.length,2);
   assert.equal(report.rows[1].host,targets[1]);
+  assert.doesNotMatch(r.output,/ProxySecret|never-copy|Set-Cookie/);
+  assert.equal(report.rows[0].server,'AkamaiGHost');
+  assert.equal(report.rows[0].challenge,false);
+  assert.equal(report.rows[0].remote,'192.0.2.1');
+  assert.equal(report.rows[0].protocol,'1.1');
+  assert.equal(report.rows[1].server,'cloudflare');
+  assert.equal(report.rows[1].challenge,true);
+  assert.equal(report.rows[1].protocol,'2');
+  assert.equal(report.rows[1].remote,'2001:db8::21');
 }
 assert.match(run({installed:true,interactive:false}).output,/Copy unavailable/);
 console.log('PASS: isolated package manager, privilege, confirmation, failure, and trace tests.');

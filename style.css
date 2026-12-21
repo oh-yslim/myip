@@ -40,3 +40,20 @@
 #reportTime{font-size:15px}
 #reportRows td:first-child{font-family:ui-monospace,monospace}
 #comparison:not(:empty){padding:10px;background:var(--soft);border-left:3px solid var(--accent)}
+#reportRows a{overflow-wrap:anywhere;text-underline-offset:3px}
+#reportRows a:after{content:' ↗';font:13px system-ui}
+#reportRows details{margin:4px 0 0;padding:0;border:0;font:12px/1.65 system-ui;color:var(--muted)}
+#reportRows summary{width:fit-content;font-weight:550}
+#reportRows .server{font:13px/1.55 ui-monospace,monospace}
+#reportRows td:nth-child(2),#reportRows td:last-child{font-weight:700}
+#reportRows .status-redirect{color:#175ca6}
+#reportRows .status-warn,#forbiddenNote{color:#a44700}
+#forbiddenNote{border-left:3px solid currentColor;padding:10px 14px;border-radius:5px;background:#fff5e6;font-size:14px}
+#forbiddenNote p{color:var(--ink);margin-top:2px}
+@media(prefers-color-scheme:dark){
+ #reportRows .status-redirect{color:#87c5ff}
+ #reportRows .status-warn,#forbiddenNote{color:#ffb369}
+ #forbiddenNote{background:#372a1f}
+}
+@media(min-width:651px){#reportRows td:first-child{width:29%}#reportRows .server{width:22%}}
+@media(max-width:650px){#reportRows td:last-child{grid-column:1/-1}}

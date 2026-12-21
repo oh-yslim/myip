@@ -1,4 +1,4 @@
-# Site Status v1.3.0
+# Site Status v1.3.1
 
 [English](README.md) · [기본 사이트 목록](site-list.tsv)
 
@@ -43,7 +43,7 @@
 
 ### 결과 자동 복사
 
-한 번의 검사가 끝나면 공인 IP와 도메인을 포함한 전체 결과를 클립보드에 한 번 복사합니다. 기존 클립보드 내용은 교체됩니다. 시스템 클립보드 기록과 기기 간 동기화 설정에 유의하세요. 가져온 내용은 현재 탭에서만 처리합니다. 서버로 전송하거나 코드로 실행하거나 브라우저 저장소에 남기지 않습니다. **Clear**는 시스템 클립보드에 영향을 주지 않습니다.
+한 번의 검사가 끝나면 공인 IP, 도메인, 접속 상대 IP와 Server 값을 포함한 전체 결과를 클립보드에 한 번 복사합니다. 기존 클립보드 내용은 교체됩니다. 시스템 클립보드 기록과 기기 간 동기화 설정에 유의하세요. 가져온 내용은 현재 탭에서만 처리합니다. 서버로 전송하거나 코드로 실행하거나 브라우저 저장소에 남기지 않습니다. **Clear**는 시스템 클립보드에 영향을 주지 않습니다.
 
 | 실행 환경 | 자동 복사에 필요한 도구 |
 | --- | --- |
@@ -55,7 +55,7 @@
 
 일반 Termux 환경에서는 Termux와 동일한 배포처의 [Termux:API 앱](https://github.com/termux/termux-api)을 설치하고 Termux에서 `pkg install termux-api`를 실행하세요. 이미 `termux-clipboard-set`이 정상 작동하면 이 과정은 생략합니다.
 
-클립보드 도구는 자동으로 설치하지 않습니다. GUI가 없는 서버 또는 SSH 세션에서는 브라우저가 실행 중인 기기의 클립보드를 사용할 수 없을 수 있습니다. 복사에 실패해도 결과는 터미널에서 확인할 수 있습니다. 수동으로 가져오려면 `Site Status report v1`부터 마지막 도메인 행까지만 복사하세요.
+클립보드 도구는 자동으로 설치하지 않습니다. GUI가 없는 서버 또는 SSH 세션에서는 브라우저가 실행 중인 기기의 클립보드를 사용할 수 없을 수 있습니다. 복사에 실패해도 결과는 터미널에서 확인할 수 있습니다. 수동으로 가져오려면 `Site Status report v2`부터 마지막 도메인 행까지만 복사하세요.
 
 ### curl 설치 보조 기능
 
@@ -78,15 +78,23 @@ Linux의 POSIX 셸이나 Bash에서 실행할 수 있습니다. 실행 기기에
 ### 터미널 출력 예시
 
 ```text
-Site Status report v1
+Site Status report v2
 Checked  2026-12-21 11:12:13 +0900
 Public IP  192.0.2.9  |  Country  JP  |  Cloudflare Trace
-HTTP  Seconds   Curl  Domain
-200   0.315000     0  ok.example.org
-403   0.242000     0  denied.example.org
-000   8.000000    28  slow.example.org
+HTTP  Seconds   Curl  Domain | Server | Remote IP | HTTP version | CF
+200  0.315000  0  ok.example.org | nginx | 192.0.2.1 | 2 | -
+403  0.242000  0  denied.example.org | AkamaiGHost | 192.0.2.2 | 1.1 | -
+403  0.120000  0  verify.example.org | cloudflare | 2001:db8::1 | 2 | challenge
+000  8.000000  28  slow.example.org | - | - | - | -
 ```
 
+이전 v1.3.0에서 복사한 `Site Status report v1`도 **Paste results**로 가져올 수 있습니다. 이전 결과에는 Server, 접속 상대 IP, HTTP 버전, Challenge 정보가 없으므로 새 정보를 보려면 스크립트를 다시 복사해 실행하세요.
+
+- **Server**는 응답 헤더에 표시된 값을 보여 줍니다. CDN이나 프록시 정보가 표시될 수 있습니다. 누락된 값이나 지원하지 않는 형식은 `—`로 표시합니다. 이 값만으로 차단 사유를 확정할 수 없습니다.
+- **Details**를 열면 연결 상대 IP와 HTTP 버전을 확인할 수 있습니다. 상대 IP는 프록시 주소일 수 있으며 상단의 공인 IP와 의미가 다릅니다. 두 값 모두 없으면 Details는 생략됩니다.
+- **403 Forbidden**이 한 건이라도 있으면 표 아래에 안내문이 한 번 나타납니다. 봇 방어 정책으로 curl만 거부될 수 있으므로 IP 차단으로 단정하지 말고 알고 있는 도메인을 클릭해 브라우저에서 확인하세요.
+- **Cloudflare Challenge**는 동일 응답에 `cf-mitigated: challenge`가 있을 때만 표시됩니다. HTTP 상태는 그대로 둡니다. 2xx는 녹색, 3xx는 파란색, 4xx와 Challenge는 주황색, 서버 및 전송 오류는 빨간색으로 표시합니다.
+- 추가 요청 없이 기존 응답을 한 줄씩 처리합니다. 새로 기록하는 항목은 Server 값(구분자 | 를 제외한 출력 가능 ASCII 최대 128자), 연결 정보, Challenge 표시뿐입니다. 전체 헤더와 쿠키는 보고서나 클립보드에 넣지 않습니다. curl 7.84에서 추가된 헤더 출력 문법에 의존하지 않습니다.
 - 첫 사이트를 검사하기 전에 Cloudflare Trace로 터미널의 공인 IP와 국가를 한 번 조회합니다. 제한 시간은 5초입니다. 조회 실패 시 Unknown을 표시하고 사이트 검사를 진행합니다. 목적지별 네트워크 경로나 IPv4·IPv6 사용 여부에 따라 IP가 다를 수 있습니다.
 - HTTPS 루트 경로에 GET을 한 번씩 순서대로 요청합니다. 도메인당 최대 8초이며 자동 재시도와 리다이렉트 추적은 없습니다. 응답 본문은 저장하지 않습니다. Seconds는 전송에 걸린 전체 시간입니다.
 - HTTP 403은 서버의 거부 응답입니다. 000은 HTTP 상태를 받지 못했다는 표기입니다. Curl 0은 전송이 완료되었다는 뜻이므로 HTTP 403과 함께 표시될 수 있습니다.
@@ -132,7 +140,7 @@ GeoIP 조회는 브라우저에서 실행하므로 제공자의 CORS 설정에 �
 - `tests/test_browser.py`: 오프라인 Chromium 테스트 (개발 테스트에만 Python Playwright 필요)
 - `tests/test_checks.cjs`는 Node.js 20 이상에서 `node tests/test_checks.cjs`로 실행합니다. 외부 네트워크 요청 없이 목록 갱신과 저장·복원, 응답 처리 등을 모의 시험합니다.
 
-Linux에서 `node tests/test_shell.cjs`로 패키지 관리자 선택, 설치 동의와 거절, 복사 도구 선택, 결과 파싱을 모의 시험합니다. util-linux의 script 명령이 필요합니다. 이 테스트는 실제 패키지를 설치하지 않습니다. Linux의 로컬 HTTPS 서버에서 두 셸 스크립트를 검증했습니다. Windows PowerShell, Android 실기기, 실제 데스크톱 클립보드와 브라우저 권한 동작은 별도 확인이 필요합니다.
+Linux에서 `node tests/test_shell.cjs`로 패키지 관리자 선택, 설치 동의와 거절, 복사 도구 선택, 결과 파싱을 모의 시험합니다. util-linux의 script 명령이 필요합니다. 이 테스트는 실제 패키지를 설치하지 않습니다. Linux에서 curl, OpenSSL, Bash, Dash, timeout을 준비한 뒤 `node tests/test_https.cjs`로 로컬 HTTPS 서버를 사용해 두 셸 스크립트를 검사할 수 있습니다. Windows PowerShell, Android 실기기, 실제 데스크톱 클립보드와 브라우저 권한 동작은 별도 확인이 필요합니다.
 
 ## 참고 자료
 
@@ -149,3 +157,4 @@ Linux에서 `node tests/test_shell.cjs`로 패키지 관리자 선택, 설치 �
 - https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/readText
 - https://github.com/bugaevc/wl-clipboard
 - https://github.com/termux/termux-api
+- https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/

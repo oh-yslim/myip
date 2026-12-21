@@ -13,7 +13,7 @@ with sync_playwright() as p:
     # The actual DOM, CSS, event handlers and application script run in Chromium.
     import re
     html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
-    html=html.replace('<link rel="stylesheet" href="style.css?v=1.3.0">','').replace('<script src="app.js?v=1.3.0" defer></script>','')
+    html=html.replace('<link rel="stylesheet" href="style.css?v=1.3.1">','').replace('<script src="app.js?v=1.3.1" defer></script>','')
     def boot(storage=None):
         page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
         page.evaluate("""({storage,list})=>{
@@ -82,6 +82,22 @@ with sync_playwright() as p:
     page.locator('#settings summary').click();page.select_option('#default','ip_pe_kr');assert page.locator('#country').inner_text()=='Unknown';page.locator('#settings summary').click()
     page.locator('#settings summary').click();page.check('#auto');boot(page.evaluate("window.store"));assert page.evaluate("window.calls.length")>0
     page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    report='''Site Status report v2
+Checked  2026-12-21 11:12:13 +0900
+Public IP  192.0.2.9  |  Country  JP  |  Cloudflare Trace
+HTTP  Seconds   Curl  Domain | Server | Remote IP | HTTP version | CF
+403  0.242000  0  denied.example.org | AkamaiGHost | 192.0.2.2 | 1.1 | -
+403  0.120000  0  verify.example.org | cloudflare | 2001:db8::1 | 2 | challenge'''
+    page.fill('#manualPaste',report)
+    assert page.locator('#forbiddenNote:visible').count()==1
+    assert page.locator('#reportRows tr').count()==2
+    assert 'Cloudflare Challenge' in page.locator('#reportRows').inner_text()
+    assert page.locator('#reportRows a').first.get_attribute('href')=='https://denied.example.org/'
+    page.locator('#reportRows summary').first.click()
+    assert '192.0.2.2' in page.locator('#reportRows').inner_text()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.click('#clearReport')
+    assert not page.locator('#forbiddenNote').is_visible()
     assert not errors,errors
     browser.close()
 print('PASS: offline Chromium UI, mocked GeoIP/HTTP, cooldown, settings, list, custom check, mobile width, auto-check.')

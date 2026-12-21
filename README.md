@@ -8,7 +8,7 @@ Check the public IP addresses observed by several GeoIP services, compare their 
 
 1. Extract the ZIP and commit the files at the root of your repository on `main`. The web app uses `index.html`, `app.js`, `style.css`, `site-list.tsv`, and `.nojekyll`. Keep both README files at the root.
 2. Open **Settings → Pages → Build and deployment**. Choose **Deploy from a branch**, **main**, and **/ (root)**. Click **Save**.
-3. Open **Actions** and check the Pages run for your commit. After deployment, open **Settings → Pages → Visit site**. The header shows **v1.3.0**.
+3. Open **Actions** and check the Pages run for your commit. After deployment, open **Settings → Pages → Visit site**. The header shows **v1.3.1**.
 
 Use the published HTTPS URL. Opening the HTML file directly from disk can prevent the browser from reading the TSV file.
 
@@ -30,7 +30,7 @@ Use the published HTTPS URL. Opening the HTML file directly from disk can preven
 
 ### Automatic copying
 
-After the final site, the script tries to replace the clipboard with a single text report, including the IP and domains. It prints results even without clipboard support. Reports are parsed locally, never executed, uploaded or saved in browser storage. Review system clipboard sync settings if the list is private.
+After the final site, the script tries to replace the clipboard with a single text report, including the public IP, domains, remote IPs and server labels. It prints results even without clipboard support. Reports are parsed locally, never executed, uploaded or saved in browser storage. Review system clipboard sync settings if the list is private.
 
 | Platform | Terminal | Clipboard support |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ After the final site, the script tries to replace the clipboard with a single te
 | Linux | POSIX shell or Bash | Wayland uses `wl-copy` from `wl-clipboard`. X11 uses `xclip` or `xsel`. WSL can use `clip.exe`. |
 | Android | [Termux](https://termux.dev/) | `termux-clipboard-set` and `timeout`. For standard builds, install the compatible [Termux:API app](https://github.com/termux/termux-api) from the same source and run `pkg install termux-api`. |
 
-The script does not install clipboard helpers. A headless or remote SSH session may have no access to the clipboard of the device running the browser. If copying fails, the script reports that. For manual import, select only the lines from `Site Status report v1` through the final domain row.
+The script does not install clipboard helpers. A headless or remote SSH session may have no access to the clipboard of the device running the browser. If copying fails, the script reports that. For manual import, select only the lines from `Site Status report v2` through the final domain row.
 
 ### Installing curl when missing
 
@@ -64,13 +64,24 @@ The terminal first contacts Cloudflare Trace once (5-second limit). If unavailab
 
 One HTTPS GET per domain, in list order, with an eight-second limit per request. The script checks the root path, verifies TLS, discards the body and does not send browser cookies, follow redirects or retry. The elapsed time includes body transfer. One failed request does not stop the batch.
 
-| HTTP | Seconds | Curl | Domain |
-| --- | --- | --- | --- |
-| 200 | 0.315 | 0 | ok.example.org |
-| 403 | 0.242 | 0 | denied.example.org |
-| 000 | 8.000 | 28 | slow.example.org |
+```text
+Site Status report v2
+Checked  2026-12-21 11:12:13 +0900
+Public IP  192.0.2.9  |  Country  JP  |  Cloudflare Trace
+HTTP  Seconds   Curl  Domain | Server | Remote IP | HTTP version | CF
+200  0.315000  0  ok.example.org | nginx | 192.0.2.1 | 2 | -
+403  0.242000  0  denied.example.org | AkamaiGHost | 192.0.2.2 | 1.1 | -
+403  0.120000  0  verify.example.org | cloudflare | 2001:db8::1 | 2 | challenge
+000  8.000000  28  slow.example.org | - | - | - | -
+```
 
-These are examples. HTTP 403 is a response from the server. HTTP 000 means no HTTP status was received. Curl 0 indicates that the transfer completed, even for HTTP errors. Other curl codes include 6 (DNS), 7 (connection), 28 (timeout) and 60 (certificate verification). A transfer can fail after receiving an HTTP status. Compare with the domain link if the browser and terminal see different responses.
+**Paste results** accepts both v2 and earlier v1.3.0 reports (`Site Status report v1`). Older reports have no server, remote IP, HTTP version or challenge flag. Copy a new script to collect those fields.
+
+- **403 Forbidden** means this particular request was refused. Anti-bot protection is one possible reason. It does not prove an IP block. Open a domain you recognize in your browser to check manually. One notice appears below the table if any response is 403.
+- **Server** shows the response's Server value, which may identify a proxy or CDN. It cannot establish the cause of a 403. Missing or unsupported values display as a dash. **Cloudflare Challenge** appears only when the response includes `cf-mitigated: challenge`.
+- **Details** under a domain shows the connected peer IP (possibly a proxy) and HTTP version when known. This address is separate from your public IP at the top of the report.
+- The terminal filters the same GET response in memory. Only the Server value (up to 128 printable ASCII characters excluding the report separator), connection metadata and challenge flag are added to each row. Raw headers, cookies and response bodies are excluded from the report and clipboard. The scripts work without curl 7.84's header formatting feature.
+- The table uses green for 2xx, blue for 3xx, orange for 4xx and challenges, and red for server and transfer errors. The HTTP status and curl exit code are independent. HTTP 000 means no HTTP response code was obtained. Curl 0 means the transfer completed, even for HTTP errors. Other curl codes include 6 (DNS), 7 (connection), 28 (timeout) and 60 (certificate verification). A transfer can fail after receiving an HTTP status.
 
 ## Change the site list
 
@@ -102,7 +113,7 @@ Only check domains you trust. The host and third-party services can log requests
 
 Run `node tests/test_checks.cjs` with Node.js 20 or later for offline tests using simulated responses. The optional browser test in `tests/test_browser.py` requires Python, Playwright, and Chromium at `/usr/bin/chromium`.
 
-On Linux, `node tests/test_shell.cjs` uses temporary command substitutes and util-linux script to check package selection, consent, clipboard routing, and report parsing. It does not install software. The shell scripts were also run against a local HTTPS server. Real desktop clipboards, PowerShell, physical Android devices and browser permission prompts remain unverified.
+On Linux, `node tests/test_shell.cjs` uses temporary command substitutes and util-linux script to check package selection, consent, clipboard routing, and report parsing. It does not install software. Run `node tests/test_https.cjs` on Linux with curl, OpenSSL, Bash, Dash and timeout to exercise both shell scripts against an isolated local HTTPS fixture. Real desktop clipboards, PowerShell, physical Android devices and browser permission prompts remain unverified.
 
 [GitHub Pages configuration](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Publication timing](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site) · [CORS errors](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS/Errors)
 
@@ -113,3 +124,5 @@ On Linux, `node tests/test_shell.cjs` uses temporary command substitutes and uti
 - https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/readText
 - https://github.com/bugaevc/wl-clipboard
 - https://github.com/termux/termux-api
+
+[Cloudflare challenge response header](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)
