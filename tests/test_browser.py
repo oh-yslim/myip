@@ -13,14 +13,14 @@ with sync_playwright() as p:
     # The actual DOM, CSS, event handlers and application script run in Chromium.
     import re
     html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
-    html=html.replace('<link rel="stylesheet" href="style.css?v=1.1.1">','').replace('<script src="app.js?v=1.1.1" defer></script>','')
+    html=html.replace('<link rel="stylesheet" href="style.css?v=1.1.2">','').replace('<script src="app.js?v=1.1.2" defer></script>','')
     def boot(storage=None):
         page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
         page.evaluate("""({storage,list})=>{
           window.calls=[];window.store=storage||{};
           Object.defineProperty(window,'localStorage',{value:{getItem:k=>window.store[k]??null,setItem:(k,v)=>window.store[k]=v}});
           window.fetch=async (url,opts)=>{
-            if(url==='site-list.tsv')return new Response(list);
+            if(url.startsWith('site-list.tsv?'))return new Response(list);
             window.calls.push(url);
             const r=(x,status=200)=>new Response(JSON.stringify(x),{status});
             if(url.includes('api6.ipify.org'))return r({ip:'2001:4860:4860::8888'});
@@ -63,7 +63,7 @@ with sync_playwright() as p:
     boot(page.evaluate("window.store"))
     assert page.locator('#default').input_value()=='country_is'
     assert page.locator('#siteRows tr').count()==1
-    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');assert page.locator('#siteRows tr').count()==7
+    page.get_by_text('Saved site list',exact=True).click();page.click('#reset');page.wait_for_function('!document.querySelector("#reset").disabled');assert page.locator('#siteRows tr').count()==7
     page.click('#all');page.wait_for_function('!document.querySelector("#all").disabled')
     assert 'cooldown' in page.locator('#geoRows tr').filter(has_text='IP.SB').inner_text()
     page.fill('#domain','www.youtube.com');page.click('#custom');page.wait_for_function('!document.querySelector("#custom").disabled')

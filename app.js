@@ -1,7 +1,5 @@
 'use strict';
-// The same files run as a static page or a standalone extension tab.
-const extensionMode = location.protocol === 'chrome-extension:';
-const unreadable = extensionMode ? 'Request failed' : 'Unreadable · CORS or network';
+const unreadable = 'Unreadable · CORS or network';
 const providers = [
  ['ipwhois','ipwho.is','https://ipwho.is/','country_code'],
  ['country_is','Country.is','https://api.country.is/','country'],
@@ -34,7 +32,7 @@ const saved=load(), ids=providers.map(p=>p[0]);
 let enabled=new Set(Array.isArray(saved.enabled)?saved.enabled.filter(x=>ids.includes(x)):ids);
 if(!enabled.size)enabled.add('ipwhois');
 let defaultId=enabled.has(saved.defaultId)?saved.defaultId:[...enabled][0], auto=saved.auto===true;
-let repoList='', localList=null, sites=[], geoRows=new Map(), extraRows=new Map(), siteRows=new Map(), busyGeo=false,busySite=false,busyExtra=false,busyCustom=false,ready=false, geoCompleted=false, geoStamp=0;
+let repoList=null, localList=null, sites=[], geoRows=new Map(), extraRows=new Map(), siteRows=new Map(), busyGeo=false,busySite=false,busyExtra=false,busyCustom=false,ready=false, geoCompleted=false, geoStamp=0;
 const blockedUntil=new Map();
 if(saved.blocked && typeof saved.blocked==='object')for(const p of [...providers,...extras]){const n=saved.blocked[p[0]];if(Number.isFinite(n)&&n>Date.now()&&n<Date.now()+8*86400000)blockedUntil.set(p[0],n)}
 function persist(){try{localStorage.setItem(key,JSON.stringify({enabled:[...enabled],defaultId,auto,localList,blocked:Object.fromEntries(blockedUntil)}));return true}catch{return false}}
@@ -96,7 +94,7 @@ function summary(rows) {
   const hidden = count(r => r.result===unreadable);
   const timedOut = count(r => r.result.startsWith('Timeout'));
   const parts = ['HTTP codes available ' + readable + '/' + results.length];
-  if (hidden) parts.push(hidden + (extensionMode ? ' failed' : ' unreadable (CORS or network)'));
+  if (hidden) parts.push(hidden + ' unreadable (CORS or network)');
   if (timedOut) parts.push(timedOut + ' timed out');
   return parts.join(' · ') + ' · ' + new Date().toLocaleString();
 }
@@ -106,74 +104,151 @@ function renderExtras(){const el=$('extraRows');el.replaceChildren();for(const p
 function link(host){const a=document.createElement('a');a.href='https://'+host+'/';a.textContent=host;a.target='_blank';a.rel='noopener noreferrer';return a}
 function renderSites(){const el=$('siteRows');el.replaceChildren();for(const s of sites){const r=siteRows.get(s.host)||{result:'Not checked'};addRow(el,sl,[s.name,link(s.host),r.status,r.result,r.ms==null?'—':r.ms+' ms',time(r.at)],{resultIndex:3})}}
 function controls(){const g=busyGeo||busyExtra;
- if(extensionMode) $('revoke').disabled=!ready||g||busySite||busyCustom;
  for(const id of ['geo','default','auto'])$(id).disabled=!ready||g;for(const el of $('providerOptions').querySelectorAll('input'))el.disabled=!ready||g;$('lookup').disabled=!ready||g||!agreedIPv4();$('service').disabled=!ready||g;for(const id of ['sites','save','reset','list'])$(id).disabled=!ready||busySite;$('custom').disabled=!ready||busyCustom;$('all').disabled=!ready||g||busySite}
 function renderSettings(){const select=$('default');select.replaceChildren();for(const p of providers.filter(p=>enabled.has(p[0]))){const o=document.createElement('option');o.value=p[0];o.textContent=p[1];select.append(o)}select.value=defaultId;$('auto').checked=auto;const box=$('providerOptions');box.replaceChildren();for(const p of providers){const label=document.createElement('label');label.className='check';const c=document.createElement('input');c.type='checkbox';c.checked=enabled.has(p[0]);c.addEventListener('change',()=>{if(!c.checked&&enabled.size===1){c.checked=true;return}if(c.checked)enabled.add(p[0]);else{enabled.delete(p[0]);geoRows.delete(p[0]);if(defaultId===p[0])defaultId=[...enabled][0]}geoCompleted=false;extraRows.clear();$('geoMsg').textContent='Provider list changed. Refresh GeoIP for a new comparison.';if(!persist())$('geoMsg').textContent+=' Settings could not be saved.';renderSettings();renderGeo()});label.append(c,document.createTextNode(p[1]));box.append(label)}controls()}
 async function runGeo(){if(busyGeo||busyExtra)return;busyGeo=true;geoCompleted=false;geoStamp=0;geoRows.clear();extraRows.clear();const active=[...providers.filter(p=>enabled.has(p[0])),...probes];for(const p of active)geoRows.set(p[0],{result:'Pending'});$('geoMsg').textContent='Checking '+active.length+' endpoints…';renderGeo();try{await pool(active,async p=>{geoRows.set(p[0],await providerCheck(p));renderGeo()});geoCompleted=true;geoStamp=Date.now();$('geoMsg').textContent=summary(geoRows)+' · Refresh after changing VPN or network.'}finally{busyGeo=false;renderGeo()}}
-async function runSites(){if(busySite)return;busySite=true;siteRows.clear();for(const s of sites)siteRows.set(s.host,{result:'Pending'});$('siteMsg').textContent='Checking '+sites.length+' sites…';renderSites();controls();try{await pool(sites,async s=>{siteRows.set(s.host,await request('https://'+s.host+'/'));renderSites()});$('siteMsg').textContent=summary(siteRows)}finally{busySite=false;controls()}}
-async function runExtra(service){if(busyGeo||busyExtra)return;const ip=agreedIPv4();if(!service&&(!ip||Date.now()-geoStamp>120000)){ $('geoMsg').textContent='Refresh GeoIP before database lookups (maximum age 2 minutes).';return }busyExtra=true;const list=service?[extras[2]]:extras.slice(0,2);for(const p of list)extraRows.set(p[0],{result:'Pending'});renderExtras();controls();try{await pool(list,async p=>{extraRows.set(p[0],await providerCheck(p,service?null:ip));renderExtras()})}finally{busyExtra=false;controls()}}
-function applyList(raw,local){const parsed=parseList(raw);sites=parsed;localList=local?raw:null;siteRows.clear();$('list').value=raw;$('siteMsg').textContent='List changed. Check sites to refresh.';renderSites();$('listMsg').textContent=persist()?'Saved.':'Applied for this session; browser storage unavailable.'}
-// Request only the origins about to be checked, from a user gesture.
-// No page messaging, content scripts, remote code or automatic permission prompts.
-async function withAccess(urls, action, automatic=false) {
-  if (!extensionMode) return action();
-  if (!ready) return;
-  const origins=[...new Set(urls.map(url=>new URL(url).origin+'/*'))];
-  const message=$('accessMsg');
-  message.textContent='';
-  if (!origins.length) return action();
-  ready=false;
-  controls();
-  let granted=false;
+function showListSource() {
+  const source = localList !== null ? 'Personal list · this browser only' : 'Repository list';
+  $('listSource').textContent = localList === null && repoList === null
+    ? 'Repository list unavailable'
+    : source + ' · ' + sites.length + (sites.length === 1 ? ' site' : ' sites');
+}
+
+async function readRepositoryList() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    granted=automatic
-      ? await chrome.permissions.contains({origins})
-      : await chrome.permissions.request({origins});
-    if (!granted) message.textContent=automatic
-      ? 'Automatic check skipped. Click Check all to allow access to the selected hosts.'
-      : 'Access declined. No new check was run. Any results below are from an earlier check.';
-  } catch {
-    message.textContent='Host permissions unavailable. No new check was run.';
+    const response = await fetch('site-list.tsv?v=' + Date.now(), {
+      cache:'no-store', credentials:'omit', mode:'same-origin', signal:ctrl.signal
+    });
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const raw = (await response.text()).replace(/\r\n?/g, '\n');
+    // Validate before replacing the active list or a personal copy.
+    return {raw, parsed:parseList(raw)};
   } finally {
-    ready=true;
+    clearTimeout(timer);
+  }
+}
+
+async function refreshRepositoryList(restore=false) {
+  try {
+    const {raw,parsed} = await readRepositoryList();
+    const keepDraft = !restore && ($('list').value || '') !== (repoList ?? '');
+    repoList=raw;
+    localList=null;
+    sites=parsed;
+    if (!keepDraft) $('list').value=raw;
+    siteRows.clear();
+    renderSites();
+    showListSource();
+    if (keepDraft) $('listMsg').textContent='Your unsaved edits are still in the editor. Checks use the repository list.';
+    return true;
+  } catch (e) {
+    const reason=e.name==='AbortError' ? 'Timeout' : e.message;
+    $('siteMsg').textContent='Could not load site-list.tsv (' + reason + '). No new site checks ran.';
+    showListSource();
+    return false;
+  }
+}
+
+async function runSites(refresh=true) {
+  if (busySite) return;
+  busySite=true;
+  controls();
+  try {
+    if (localList === null && refresh) {
+      $('siteMsg').textContent='Loading the deployed list…';
+      if (!await refreshRepositoryList()) return;
+    }
+    if (localList === null && repoList === null) return;
+    siteRows.clear();
+    for (const site of sites) siteRows.set(site.host,{result:'Pending'});
+    renderSites();
+    if (!sites.length) {
+      $('siteMsg').textContent='No sites in this list.';
+      return;
+    }
+    $('siteMsg').textContent='Checking '+sites.length+' sites…';
+    await pool(sites,async site=>{
+      siteRows.set(site.host,await request('https://'+site.host+'/'));
+      renderSites();
+    });
+    $('siteMsg').textContent=summary(siteRows);
+  } finally {
+    busySite=false;
     controls();
   }
-  if (granted) return action();
-  if (!automatic) message.scrollIntoView?.({block:'nearest'});
 }
-function geoURLs() {
-  return [...providers.filter(p=>enabled.has(p[0])),...probes]
-    .map(p=>p[2]);
-}
-const siteURLs=()=>sites.map(s=>'https://'+s.host+'/');
-const checkAll=(automatic=false)=>withAccess([...geoURLs(),...siteURLs()],
-  ()=>Promise.all([runGeo(),runSites()]), automatic);
-$('geo').onclick=()=>withAccess(geoURLs(),runGeo);
-$('sites').onclick=()=>withAccess(siteURLs(),runSites);
-$('all').onclick=()=>checkAll();
-$('lookup').onclick=()=>withAccess(extras.slice(0,2).map(p=>p[2]),()=>runExtra(false));
-$('service').onclick=()=>withAccess([extras[2][2]],()=>runExtra(true));
-if(extensionMode) {
-  $('mode').textContent='Local extension';
-  $('accessPanel').hidden=false;
-  $('siteHelp').textContent='Checks use granted host access. A redirect may hide the code. Open the domain in a tab to check it manually.';
-  $('geoHelp').textContent='Select a provider to open its API in a new tab. Manual visits can use cookies and count toward rate limits.';
-  $('revoke').onclick=async()=>{
-    ready=false;
-    controls();
-    try {
-      const {origins=[]}=await chrome.permissions.getAll();
-      const removed=!origins.length || await chrome.permissions.remove({origins});
-      $('accessMsg').textContent=removed?'Host permissions removed.':'Some permissions could not be removed.';
-    } catch {
-      $('accessMsg').textContent='Could not remove permissions. Check extension settings.';
-    } finally {
-      ready=true;
-      controls();
-    }
-  };
-}
+async function runExtra(service){if(busyGeo||busyExtra)return;const ip=agreedIPv4();if(!service&&(!ip||Date.now()-geoStamp>120000)){ $('geoMsg').textContent='Refresh GeoIP before database lookups (maximum age 2 minutes).';return }busyExtra=true;const list=service?[extras[2]]:extras.slice(0,2);for(const p of list)extraRows.set(p[0],{result:'Pending'});renderExtras();controls();try{await pool(list,async p=>{extraRows.set(p[0],await providerCheck(p,service?null:ip));renderExtras()})}finally{busyExtra=false;controls()}}
+$('geo').onclick=runGeo;
+$('sites').onclick=()=>runSites();
+$('all').onclick=()=>Promise.all([runGeo(),runSites()]);
+$('lookup').onclick=()=>runExtra(false);
+$('service').onclick=()=>runExtra(true);
 $('default').onchange=()=>{defaultId=$('default').value;if(!persist())$('geoMsg').textContent='Settings could not be saved.';renderGeo()};$('auto').onchange=()=>{auto=$('auto').checked;if(!persist())$('geoMsg').textContent='Settings could not be saved.'};
-$('save').onclick=()=>{try{applyList($('list').value,true)}catch(e){$('listMsg').textContent=e.message}};$('reset').onclick=()=>{try{applyList(repoList,false)}catch(e){$('listMsg').textContent=e.message}};
-$('customForm').onsubmit=async e=>{e.preventDefault();if(busyCustom||!ready)return;let host;try{host=domain($('domain').value)}catch(e){$('customResult').textContent=e.message;return}const url='https://'+host+'/';return withAccess([url],async()=>{busyCustom=true;controls();$('customResult').textContent='Checking '+host+'…';try{const r=await request(url);$('customResult').textContent=host+' · '+(r.status??'HTTP unknown')+' · '+r.result+' · '+r.ms+' ms · '+time(r.at)}finally{busyCustom=false;controls()}})};
-(async()=>{try{const r=await fetch('site-list.tsv',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);repoList=await r.text();parseList(repoList)}catch(e){repoList='Search\twww.google.com\nVideo\twww.youtube.com\nDocumentation\tdocs.oracle.com\nNavitime\twww.navitime.co.jp\nNamuWiki\tnamu.wiki\nJRE\twww.jreast.co.jp\nYahooJP\tyahoo.co.jp\n';$('listMsg').textContent='Repository list unavailable; using packaged defaults.'}try{if(typeof saved.localList==='string'){sites=parseList(saved.localList);localList=saved.localList}else sites=parseList(repoList)}catch{sites=parseList(repoList);localList=null;$('listMsg').textContent='Invalid saved list; using repository defaults.'}$('list').value=localList??repoList;ready=true;renderSettings();renderGeo();renderSites();controls();if(auto)await checkAll(true)})();
+
+$('save').onclick=()=>{
+  try {
+    const raw=$('list').value;
+    sites=parseList(raw);
+    localList=raw;
+    siteRows.clear();
+    showListSource();
+    renderSites();
+    $('siteMsg').textContent='Personal list active. Select Check sites to refresh.';
+    $('listMsg').textContent=persist()?'Saved in this browser.':'Applied for this session only. Storage unavailable.';
+  } catch(e) { $('listMsg').textContent=e.message; }
+};
+$('reset').onclick=async()=>{
+  if (busySite) return;
+  busySite=true;
+  controls();
+  try {
+    $('listMsg').textContent='Loading the deployed list…';
+    if (!await refreshRepositoryList(true)) {
+      $('listMsg').textContent='Restore failed. Your list and edits are unchanged.';
+      return;
+    }
+    $('siteMsg').textContent='Repository list active. Select Check sites to refresh.';
+    $('listMsg').textContent=persist()?'Repository list restored.':'Applied for this session only. Storage unavailable.';
+  } finally {
+    busySite=false;
+    controls();
+  }
+};
+$('customForm').onsubmit=async event=>{
+  event.preventDefault();
+  if (busyCustom || !ready) return;
+  let host;
+  try {host=domain($('domain').value);}
+  catch(e) { $('customResult').textContent=e.message; return; }
+  busyCustom=true;
+  controls();
+  $('customResult').textContent='Checking '+host+'…';
+  try {
+    const r=await request('https://'+host+'/');
+    $('customResult').textContent=host+' · '+(r.status??'HTTP unknown')+' · '+r.result+' · '+r.ms+' ms · '+time(r.at);
+  } finally {
+    busyCustom=false;
+    controls();
+  }
+};
+(async()=>{
+  if (typeof saved.localList==='string') {
+    try {
+      sites=parseList(saved.localList);
+      localList=saved.localList;
+      $('list').value=localList;
+    } catch {
+      $('listMsg').textContent='Invalid saved list. Check the deployed list.';
+    }
+  }
+  if (localList===null) await refreshRepositoryList();
+  ready=true;
+  showListSource();
+  renderSettings();
+  renderGeo();
+  renderSites();
+  controls();
+  if (auto) await Promise.all([runGeo(),runSites(false)]);
+})();

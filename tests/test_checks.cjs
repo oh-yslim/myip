@@ -1,4 +1,4 @@
-// Offline app tests for Node.js 20+. Network, DOM and extension APIs are simulated.
+// Offline app tests for Node.js 20+. Network and DOM APIs are simulated.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -13,23 +13,21 @@ class Element {
   replaceChildren(){ this.children=[]; }
   querySelectorAll(){ return []; }
 }
-async function boot(ext=false,stored={},missing=false) {
+async function boot(stored={},tsv=file('site-list.tsv')) {
   const elements=Object.fromEntries([...file('index.html').matchAll(/ id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
-  const state={elements,calls:[],grants:[],allowed:false,autoChecks:0,stored};
-  const permissions={
-    async request({origins}){state.grants.push([...origins]);return state.allowed;},
-    async contains(){state.autoChecks++;return state.allowed;},
-    async getAll(){return {origins:state.grants.flat()};},
-    async remove({origins}){state.removed=origins;return true;}
-  };
+  const state={elements,calls:[],stored,tsv,reads:0};
   const runtime={
-    location:{protocol:ext?'chrome-extension:':'https:',pathname:'/site-status/'},
+    location:{protocol:'https:',pathname:'/site-status/'},
     document:{createElement:()=>new Element(),createTextNode:s=>s,getElementById:id=>elements[id]},
-    Node:Element,URL,TextDecoder,Response,AbortController,performance,chrome:ext?{permissions}:undefined,
+    Node:Element,URL,TextDecoder,Response,AbortController,performance,
     localStorage:{getItem:k=>JSON.stringify(state.stored),setItem:(k,s)=>state.stored=JSON.parse(s)},
     setTimeout(fn,ms){state.ms=ms;state.abort=fn;return 1;},clearTimeout(){},
     async fetch(url,options) {
-      if(url==='site-list.tsv') return missing ? new Response('',{status:404}) : new Response(file('site-list.tsv'));
+      if(url.startsWith('site-list.tsv?v=')) {
+        state.reads++;
+        assert.equal(options.cache,'no-store');
+        return state.tsv===null ? new Response('',{status:404}) : new Response(state.tsv);
+      }
       state.calls.push({url,options,ms:state.ms});
       const host=new URL(url).hostname;
       if(host==='api.myip.com'){state.abort(); throw Error('aborted');}
@@ -50,8 +48,12 @@ async function boot(ext=false,stored={},missing=false) {
 (async()=>{
   const web=await boot();
   assert.equal(web.calls.length,0);
-  const fallback=await boot(false,{},true);
-  assert.equal(fallback.read('JSON.stringify(sites)'),web.read('JSON.stringify(sites)'));
+  const missing=await boot({},null);
+  assert.match(missing.elements.siteMsg.textContent,/HTTP 404/);
+  await missing.elements.sites.onclick();
+  assert.equal(missing.calls.length,0);
+  assert.match(web.elements.listSource.textContent,/Repository list/);
+  assert.equal(web.read('sites.length'),7);
   assert.equal(web.read('sites.map(x=>x.name).join(",")'),'Search,Video,Documentation,Navitime,NamuWiki,JRE,YahooJP');
   await web.elements.all.onclick();
   assert.equal(web.calls.length,23);
@@ -71,39 +73,44 @@ async function boot(ext=false,stored={},missing=false) {
   assert.match(web.read("geoRows.get('ifconfig').result"),/cooldown/);
   assert.equal(web.calls.filter(c=>c.url==='https://ifconfig.co/json').length,1);
   assert.equal(web.calls.filter(c=>c.url==='https://api.ip.sb/geoip').length,1);
-  assert.equal(web.grants.length,0);
   assert.ok(!JSON.stringify(web.stored).includes('8.8.8.8'));
-  const ext=await boot(true);
-  const e=ext.elements;
-  await e.sites.onclick();
-  assert.equal(ext.calls.length,0);
-  assert.match(e.accessMsg.textContent,/declined/);
-  assert.deepEqual(ext.grants[0],['https://www.google.com/*','https://www.youtube.com/*','https://docs.oracle.com/*','https://www.navitime.co.jp/*','https://namu.wiki/*','https://www.jreast.co.jp/*','https://yahoo.co.jp/*']);
-  ext.allowed=true;
-  await e.sites.onclick();
-  assert.equal(ext.calls.length,7);
+  const manual=await boot();
+  const e=manual.elements;
   e.domain.value='redirect.example.com';
   await e.customForm.onsubmit({preventDefault(){}});
-  assert.deepEqual(ext.grants.at(-1),['https://redirect.example.com/*']);
+
   assert.match(e.customResult.textContent,/Redirect · code hidden/);
   for (const input of ['127.0.0.1','0x7f.0x1','*.com','example.org:1234','user@host.net','myhost.internal']) {
     e.domain.value=input;
     await e.customForm.onsubmit({preventDefault(){}});
     assert.match(e.customResult.textContent,/public DNS/);
   }
-  assert.equal(ext.calls.length,8);
-  await e.all.onclick();
-  assert.equal(ext.grants.at(-1).length,23);
-  assert.ok(ext.grants.flat().every(x=>!x.includes('://*')));
-  await e.revoke.onclick();
-  assert.ok(ext.removed.length>0);
-  const auto=await boot(true,{auto:true});
-  assert.equal(auto.autoChecks,1);
-  assert.equal(auto.calls.length+auto.grants.length,0);
-  const saved=await boot(false,{localList:'Saved\twww.example.com'});
+  assert.equal(manual.calls.length,1);
+  const auto=await boot({auto:true});
+  assert.equal(auto.reads,1);
+  assert.equal(auto.calls.length,23);
+  const saved=await boot({localList:'Saved\twww.example.com'});
   assert.equal(saved.read('sites[0].host'),'www.example.com');
-  saved.elements.reset.onclick();
-  assert.equal(saved.read('sites.length'),7);
-  assert.equal(JSON.parse(file('manifest.json')).manifest_version,3);
-  console.log('PASS: mock web/extension checks, timeouts, permissions, privacy, cooldowns, redirects, list restore.');
+  assert.match(saved.elements.listSource.textContent,/Personal list/);
+  await saved.elements.sites.onclick();
+  assert.equal(saved.reads,0);
+  assert.equal(saved.calls[0].url,'https://www.example.com/');
+  saved.tsv='Bad TSV';
+  await saved.elements.reset.onclick();
+  assert.equal(saved.stored.localList,'Saved\twww.example.com');
+  assert.match(saved.elements.listMsg.textContent,/Restore failed/);
+  saved.tsv='Latest\tnew.example.com\n';
+  await saved.elements.reset.onclick();
+  assert.equal(saved.stored.localList,null);
+  assert.equal(saved.read('sites[0].host'),'new.example.com');
+  saved.tsv='Changed\tnext.example.com\n';
+  saved.elements.list.value='Draft\tdraft.example.com';
+  await saved.elements.sites.onclick();
+  assert.equal(saved.calls.at(-1).url,'https://next.example.com/');
+  assert.equal(saved.elements.list.value,'Draft\tdraft.example.com');
+  saved.elements.save.onclick();
+  await saved.elements.sites.onclick();
+  assert.equal(saved.calls.at(-1).url,'https://draft.example.com/');
+  assert.equal(saved.stored.localList,'Draft\tdraft.example.com');
+  console.log('PASS: web checks, timeouts, cooldowns, list reload, personal override, failed restore, drafts, auto-check.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
