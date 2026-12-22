@@ -8,7 +8,7 @@ Check the public IP addresses observed by several GeoIP services, compare their 
 
 1. Extract the ZIP and commit the files at the root of your repository on `main`. The web app uses `index.html`, `app.js`, `style.css`, `site-list.tsv`, and `.nojekyll`. Keep both README files at the root.
 2. Open **Settings → Pages → Build and deployment**. Choose **Deploy from a branch**, **main**, and **/ (root)**. Click **Save**.
-3. Open **Actions** and check the Pages run for your commit. After deployment, open **Settings → Pages → Visit site**. The header shows **v1.3.1**.
+3. Open **Actions** and check the Pages run for your commit. After deployment, open **Settings → Pages → Visit site**. The header shows **v1.3.2**.
 
 Use the published HTTPS URL. Opening the HTML file directly from disk can prevent the browser from reading the TSV file.
 
@@ -25,7 +25,7 @@ Use the published HTTPS URL. Opening the HTML file directly from disk can preven
 2. Choose **Windows**, **Linux** or **Android**. The browser user agent (UA) is displayed locally and helps suggest a platform. Desktop mode and reduced UA strings can give the wrong hint. All three choices remain available. The UA string is never inserted into the script.
 3. Review the displayed domains and script. Click **Copy script** over HTTPS. If the browser denies clipboard access, copy the selected text manually.
 4. Paste the block into a terminal on the same device and press Enter. If curl is missing, Linux and Android show the proposed install command. Only type `y` if you want to install it.
-5. Wait for **Results copied**. Return to **Terminal results → Paste results**. If browser access is blocked, use Ctrl+V or long-press and paste in the field. The app reads the clipboard only when you request it.
+5. When you see **Results copied**, select **Terminal results → Paste results**. If you see **Copy unavailable**, copy the marked report from the terminal first. If browser access is blocked, use Ctrl+V or long-press and paste in the field. The app reads the clipboard only when you request it.
 6. The table displays HTTP and curl results, the terminal time, and the observed public IP and country. If the browser has completed a GeoIP check for the same IP family, the app compares addresses. **Clear** clears the table in this tab. Clipboard contents and system clipboard history are separate.
 
 ### Automatic copying
@@ -38,7 +38,17 @@ After the final site, the script tries to replace the clipboard with a single te
 | Linux | POSIX shell or Bash | Wayland uses `wl-copy` from `wl-clipboard`. X11 uses `xclip` or `xsel`. WSL can use `clip.exe`. |
 | Android | [Termux](https://termux.dev/) | `termux-clipboard-set` and `timeout`. For standard builds, install the compatible [Termux:API app](https://github.com/termux/termux-api) from the same source and run `pkg install termux-api`. |
 
-The script does not install clipboard helpers. A headless or remote SSH session may have no access to the clipboard of the device running the browser. If copying fails, the script reports that. For manual import, select only the lines from `Site Status report v2` through the final domain row.
+The script does not install clipboard helpers. A headless or remote SSH session may have no access to the clipboard of the device running the browser.
+
+### When the terminal cannot copy
+
+If the clipboard tool is missing or returns an error, the script prints the same report again between `========== BEGIN REPORT ==========` and `========== END REPORT ==========`. It makes no additional requests. Copy any of these into **Terminal results**:
+
+- Just the report, from `Site Status report v2` through the final domain row.
+- The complete block including both markers.
+- The terminal output containing that block, including curl errors outside it. Avoid copying unrelated secrets from your shell history.
+
+Keep each marker on its own line. With multiple blocks, the page displays the last block and indicates how many it found. Incomplete markers or an invalid final report cause an error. Select one complete block and try again. The transcript limit is 262,144 characters and the report limit is 12,000. If your terminal inserts line breaks inside rows, copy again without hard wrapping. After updating the site, copy a fresh script to get the new fallback.
 
 ### Installing curl when missing
 

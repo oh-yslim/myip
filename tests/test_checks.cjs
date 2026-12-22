@@ -77,6 +77,12 @@ async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (
     assert.equal(ui.windowsHint.hidden,false);
     for(const {host} of web.read('sites'))assert.ok(ui.script.value.includes("'"+host+"'"));
     assert.ok(!ui.script.value.includes('Windows NT'));
+    assert.ok(ui.script.value.includes('========== BEGIN REPORT =========='));
+    assert.ok(ui.script.value.includes('========== END REPORT =========='));
+    if (os==='windows') {
+      assert.match(ui.script.value,/Set-Clipboard -Value \$reportText -ErrorAction Stop/);
+      assert.match(ui.script.value,/catch \{[^}]*BEGIN REPORT =+'\s+\$reportText\s+'=+ END REPORT/);
+    }
     if(os!=='windows'){
       const check=require('node:child_process').spawnSync('bash',['-n'],{input:ui.script.value});
       assert.equal(check.status,0);
@@ -205,6 +211,28 @@ async function boot(stored={},tsv=file('site-list.tsv'),userAgent='Mozilla/5.0 (
   assert.match(ui.reportMsg.textContent,/1 successful/);
   assert.equal(web.calls.length,before);
   assert.ok(!JSON.stringify(web.stored).includes('AkamaiGHost'));
+  const begin='========== BEGIN REPORT ==========',end='========== END REPORT ==========';
+  const wrap=body=>[begin,body,end].join('\r\n');
+  const marked=wrap(head+rows[2]);
+  for (const text of [marked,ui.script.value+'\ncurl: (28) timeout\n'+marked+'\nPS C:> ',
+                      'noise'.repeat(5000)+'\n'+marked,wrap(valid)+'\n'+marked]) {
+    web.copied=text;
+    await ui.pasteReport.onclick();
+    assert.equal(ui.reportRows.children.length,1);
+    assert.equal(cells(0)[5].textContent,'Success');
+  }
+  assert.match(ui.reportMsg.textContent,/last of 2/);
+  ui.manualPaste.onpaste({preventDefault(){},clipboardData:{getData:()=>wrap(valid)}});
+  assert.equal(ui.reportRows.children.length,3);
+  assert.equal(web.calls.length,before);
+  for(const bad of [begin+'\n'+valid,valid+'\n'+end,wrap(marked),marked+'\n'+begin,
+                    marked+'\n'+wrap('broken'),wrap(head+rows[2]+'\n<script>'),
+                    'x'.repeat(262145)+'\n'+marked,wrap('x'.repeat(12001))]){
+    web.copied=bad;
+    await ui.pasteReport.onclick();
+    assert.equal(ui.reportView.hidden,true);
+    assert.match(ui.reportMsg.textContent,/No valid/);
+  }
   web.copied=head+rows[2];
   await ui.pasteReport.onclick();
   assert.equal(ui.forbiddenNote.hidden,true);

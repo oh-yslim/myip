@@ -13,7 +13,7 @@ with sync_playwright() as p:
     # The actual DOM, CSS, event handlers and application script run in Chromium.
     import re
     html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',(root/'index.html').read_text())
-    html=html.replace('<link rel="stylesheet" href="style.css?v=1.3.1">','').replace('<script src="app.js?v=1.3.1" defer></script>','')
+    html=html.replace('<link rel="stylesheet" href="style.css?v=1.3.2">','').replace('<script src="app.js?v=1.3.2" defer></script>','')
     def boot(storage=None):
         page.goto('about:blank');page.set_content(html);page.add_style_tag(content=(root/'style.css').read_text())
         page.evaluate("""({storage,list})=>{
@@ -98,6 +98,13 @@ HTTP  Seconds   Curl  Domain | Server | Remote IP | HTTP version | CF
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.click('#clearReport')
     assert not page.locator('#forbiddenNote').is_visible()
+    transcript=page.locator('#script').input_value()+'\ncurl: (28) timeout\nCopy unavailable.\n========== BEGIN REPORT ==========\n'+report+'\n========== END REPORT ==========\n$ '
+    count=page.evaluate('window.calls.length')
+    page.fill('#manualPaste',transcript)
+    assert page.locator('#reportRows tr').count()==2
+    assert page.locator('#manualPaste').input_value()==''
+    assert page.evaluate('window.calls.length')==count
+    assert 'curl: (28)' not in page.locator('#reportView').inner_text()
     assert not errors,errors
     browser.close()
 print('PASS: offline Chromium UI, mocked GeoIP/HTTP, cooldown, settings, list, custom check, mobile width, auto-check.')

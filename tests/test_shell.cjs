@@ -22,14 +22,14 @@ const fakeCurl = `case "$*" in
   *) printf 'HTTP/1.1 103 Early Hints\\r\\ncf-mitigated: challenge\\r\\n\\r\\nHTTP/1.1 403 Forbidden\\r\\nServer: AkamaiGHost\\r\\nSet-Cookie: never-copy\\r\\n\\r\\n@403 0.123456 192.0.2.1\\n' ;;
 esac`;
 function run({manager,helper='',uid=1000,answer='y',interactive=true,android=false,
-              installed=false,fail=false,trace='',clipboard='',shell='/bin/dash',termux=android}={}) {
+              installed=false,fail=false,trace='',clipboard='',clipFailure=false,shell='/bin/dash',termux=android}={}) {
   const dir = fs.mkdtempSync('/tmp/site-check-test-');
   const stub = (name,body)=>fs.writeFileSync(path.join(dir,name),'#!/bin/sh\n'+body+'\n',{mode:0o700});
   try {
     stub('id','echo '+uid);
     stub('date','echo 2026-12-21 11:12:00 +0900');
     if(clipboard){
-      stub(clipboard,'/bin/cat > "$PATH/copied"');
+      stub(clipboard,clipFailure?'exit 1':'/bin/cat > "$PATH/copied"');
       stub('timeout','shift; exec "$@"');
     }
     stub('fake-curl',fakeCurl);
@@ -105,5 +105,20 @@ for (const clipboard of ['wl-copy','xclip','xsel','clip.exe','termux-clipboard-s
   assert.equal(report.rows[1].protocol,'2');
   assert.equal(report.rows[1].remote,'2001:db8::21');
 }
-assert.match(run({installed:true,interactive:false}).output,/Copy unavailable/);
+for (const android of [false,true]) {
+  const options={installed:true,android,shell:android?'/bin/bash':'/bin/dash',interactive:false};
+  const clipboard=android?'termux-clipboard-set':'wl-copy';
+  const success=run({...options,clipboard});
+  assert.doesNotMatch(success.output,/BEGIN REPORT|END REPORT/);
+  for (const failure of [{},{clipboard,clipFailure:true}]) {
+    const r=run({...options,...failure});
+    assert.equal(r.status,0);
+    assert.match(r.output,/Copy unavailable/);
+    assert.doesNotMatch(r.output,/Results copied|ProxySecret|never-copy|Set-Cookie/);
+    const block='========== BEGIN REPORT ==========\n'+success.copied+'========== END REPORT ==========\n';
+    assert.ok(r.output.endsWith(block),r.output);
+    assert.equal(parse(r.output).rows.length,2);
+    assert.equal(parse(block).rows[0].server,'AkamaiGHost');
+  }
+}
 console.log('PASS: isolated package manager, privilege, confirmation, failure, and trace tests.');

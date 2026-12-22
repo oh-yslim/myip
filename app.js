@@ -186,11 +186,15 @@ ${safe.map(host=>"    '"+host+"'").join('\n')}
     if ($status -eq '000') { $server = $cf = $protocol = '-' }
     Write-SiteStatusLine ("$status  $seconds  $rc  $site | $server | $remote | $protocol | $cf")
   }
+  $reportText = $report -join [Environment]::NewLine
   try {
-    Set-Clipboard -Value ($report -join [Environment]::NewLine) -ErrorAction Stop
+    Set-Clipboard -Value $reportText -ErrorAction Stop
     'Results copied. Select Paste results on the page.'
   } catch {
-    Write-Warning 'Clipboard unavailable. The results are shown above.'
+    'Copy unavailable. Copy the block below and paste it into Terminal results.'
+    '========== BEGIN REPORT =========='
+    $reportText
+    '========== END REPORT =========='
   }
 }`;
   }
@@ -332,7 +336,8 @@ ${clipboard}
   if printf '%s\\n' "$report" | copy_report >/dev/null 2>&1; then
     echo 'Results copied. Select Paste results on the page.'
   else
-    echo '${platform==='android'?'Copy unavailable. Check Termux:API and the termux-api package.':'Copy unavailable. Check your desktop clipboard tools or paste the output manually.'}' >&2
+    echo 'Copy unavailable. Copy the block below and paste it into Terminal results.'
+    printf '%s\\n' '========== BEGIN REPORT ==========' "$report" '========== END REPORT =========='
   fi
 )`;
 }
@@ -340,7 +345,25 @@ ${clipboard}
 // Never execute pasted text or fetch a host from a pasted report.
 function parseReport(text) {
   const invalid=()=>{throw Error('Invalid report');};
-  if (typeof text!=='string' || text.length>12000) invalid();
+  if (typeof text!=='string' || text.length>262144) invalid();
+  // Match standalone lines only. An echoed script may include the quoted markers.
+  const marker=/^[ \t]*========== (BEGIN|END) REPORT ==========[ \t]*$/gm;
+  let start=null, lastBlock, blocks=0, match;
+  while ((match=marker.exec(text))) {
+    if (match[1]==='BEGIN') {
+      if (start!==null) invalid();
+      start=marker.lastIndex;
+    } else {
+      if (start===null) invalid();
+      lastBlock=text.slice(start,match.index);
+      start=null;
+      blocks++;
+    }
+  }
+  // Never silently fall back to an older report if the last block was cut off.
+  if (start!==null) invalid();
+  if (blocks) text=lastBlock.trim();
+  if (text.length>12000) invalid();
   const lines=text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
   const version=/^Site Status report v([12])$/.exec(lines.shift());
   if (!version || lines.length<4 || lines.length>23) invalid();
@@ -368,7 +391,7 @@ function parseReport(text) {
     return {host,status:m[1],seconds:m[2].replace(',','.'),rc:Number(m[3]),
       server:server==='-'?'—':server,remote,protocol,challenge:cf==='challenge'};
   });
-  return {at:stamp[1],ip:info[1],country:code(info[2]),rows,legacy};
+  return {at:stamp[1],ip:info[1],country:code(info[2]),rows,legacy,blocks};
 }
 let report=null;
 let pasteId=0;
@@ -442,7 +465,7 @@ function displayReport(text) {
   clearReport();
   try { report=parseReport(text); }
   catch {
-    $('reportMsg').textContent='No valid Site Status report found. Run the current script and wait for the copy message.';
+    $('reportMsg').textContent='No valid Site Status report found. Paste the full report or a complete BEGIN REPORT to END REPORT block.';
     return;
   }
   $('reportIP').textContent=report.ip;
@@ -454,6 +477,7 @@ function displayReport(text) {
   const ok=report.rows.filter(r=>!r.rc && !r.challenge && r.status.startsWith('2')).length;
   const errorsCount=report.rows.filter(r=>r.rc!==0).length;
   const summary=[report.rows.length+' checked',ok+' successful'];
+  if (report.blocks>1) summary.push('Showing the last of '+report.blocks+' report blocks');
   if (forbidden) summary.push(forbidden+' forbidden (403)');
   if (errorsCount) summary.push(errorsCount+' transfer errors');
   if (report.legacy) summary.push('Older report without server or connection details');
